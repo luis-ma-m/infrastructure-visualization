@@ -17,9 +17,11 @@ DATABASE_SSL=false
 NEXT_PUBLIC_MAP_STYLE_URL=https://demotiles.maplibre.org/style.json
 ```
 
-Apply the initial schema:
+Apply all ordered SQL migrations:
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/0001_initial_schema.sql
+for migration in database/migrations/*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+done
 ```
 
 Install dependencies and start the application:
