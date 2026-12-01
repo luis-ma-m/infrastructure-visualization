@@ -37,7 +37,7 @@ A successful health response confirms connectivity and the PostGIS extension. It
 ## Data model boundaries
 - `raw_records` stores each original payload as exactly one of text, JSON or binary, with content type, hash and retrieval metadata. Repeated captures remain independently auditable; the hash is indexed but is not unique, so repeated identical captures are retained.
 - `road_event_history` stores append-only normalized snapshots keyed by event and raw capture. Ingestion code must write a snapshot for each accepted source update; the current `road_events` row is only the latest normalized state.
-- `road_events` stores normalized events and references their raw record.
+- `road_events` stores normalized events and references their raw record. Provider observation timestamps are nullable; ingestion time is tracked separately and must not be substituted as if it were the source observation time.
 - `road_observations` stores measurements independently from events.
 - `road_segments` stores source-linked road geometry.
 - `event_groups` and `event_group_members` provide reversible grouping for future deduplication.
