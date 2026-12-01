@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm install --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
       - name: Export generated npm lockfile for reproducibility
         uses: actions/upload-artifact@v4
         with:
