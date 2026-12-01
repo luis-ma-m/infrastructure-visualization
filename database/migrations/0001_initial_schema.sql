@@ -38,7 +38,7 @@ CREATE INDEX IF NOT EXISTS raw_records_source_hash_idx ON raw_records(source_id,
 CREATE INDEX IF NOT EXISTS raw_records_pending_idx ON raw_records(processing_status) WHERE processing_status = 'PENDING';
 
 -- Processing metadata may change, but a captured source payload must not be rewritten.
-CREATE OR REPLACE FUNCTION protect_raw_record_payload() RETURNS trigger AS $
+CREATE OR REPLACE FUNCTION protect_raw_record_payload() RETURNS trigger AS $raw$
 BEGIN
  IF ROW(OLD.source_id, OLD.external_id, OLD.fetched_at, OLD.source_updated_at,
         OLD.content_hash, OLD.content_type, OLD.payload_text, OLD.payload_json, OLD.payload_bytes)
@@ -49,7 +49,7 @@ BEGIN
  END IF;
  RETURN NEW;
 END;
-$ LANGUAGE plpgsql;
+$raw$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS raw_records_payload_immutable ON raw_records;
 CREATE TRIGGER raw_records_payload_immutable
@@ -101,11 +101,11 @@ CREATE INDEX IF NOT EXISTS road_event_history_event_recorded_idx
  ON road_event_history(road_event_id, recorded_at DESC);
 
 -- Normalized snapshots are append-only; corrections create a new source capture/version.
-CREATE OR REPLACE FUNCTION reject_road_event_history_mutation() RETURNS trigger AS $
+CREATE OR REPLACE FUNCTION reject_road_event_history_mutation() RETURNS trigger AS $history$
 BEGIN
  RAISE EXCEPTION 'Road event history is append-only';
 END;
-$ LANGUAGE plpgsql;
+$history$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS road_event_history_immutable ON road_event_history;
 CREATE TRIGGER road_event_history_immutable
