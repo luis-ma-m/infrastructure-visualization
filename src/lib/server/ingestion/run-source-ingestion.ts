@@ -30,7 +30,8 @@ export async function runSourceIngestion(connector: DataSourceConnector): Promis
       "INSERT INTO ingestion_runs (source_id, status) VALUES ($1, 'RUNNING') RETURNING id",
       [connector.sourceId]
     );
-    runId = run.rows[0].id;
+    const currentRunId = String(run.rows[0].id);
+    runId = currentRunId;
 
     const capture = await connector.fetchLatest();
     const contentHash = createHash("sha256").update(capture.payload).digest("hex");
@@ -45,7 +46,7 @@ export async function runSourceIngestion(connector: DataSourceConnector): Promis
       RETURNING id`,
       [
         connector.sourceId,
-        runId,
+        currentRunId,
         capture.fetchedAt,
         capture.sourceUpdatedAt,
         contentHash,
@@ -62,7 +63,7 @@ export async function runSourceIngestion(connector: DataSourceConnector): Promis
         records_fetched = 1, records_inserted = 1,
         metadata = $2::jsonb
        WHERE id = $1`,
-      [runId, JSON.stringify(capture.metadata)]
+      [currentRunId, JSON.stringify(capture.metadata)]
     );
     await client.query(
       `UPDATE data_sources SET
@@ -74,7 +75,7 @@ export async function runSourceIngestion(connector: DataSourceConnector): Promis
     await client.query("COMMIT");
 
     return {
-      runId,
+      runId: currentRunId,
       rawRecordId,
       sourceId: connector.sourceId,
       fetchedAt: capture.fetchedAt.toISOString(),
