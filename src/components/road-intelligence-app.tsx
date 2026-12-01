@@ -122,7 +122,7 @@ export function RoadIntelligenceApp() {
         setSourceRegistry((payload.data ?? []).map(mapSource));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSourceRegistry(demoSources);
+        if (!controller.signal.aborted) setSourceRegistry([]);
       });
     return () => controller.abort();
   }, []);
@@ -138,8 +138,9 @@ export function RoadIntelligenceApp() {
         fetch(`/api/v1/events?${params}`, { signal: controller.signal, cache: "no-store" }),
         fetch(`/api/v1/road-segments?${roadParams}`, { signal: controller.signal, cache: "no-store" })
       ]);
-      if (!eventsResponse.ok || !roadsResponse.ok) throw new Error("Geospatial API unavailable");
-      const [eventsPayload, roadsPayload] = await Promise.all([eventsResponse.json(), roadsResponse.json()]);
+      if (!eventsResponse.ok) throw new Error("Events API unavailable");
+      const eventsPayload = await eventsResponse.json();
+      const roadsPayload = roadsResponse.ok ? await roadsResponse.json() : emptyRoadSegments;
       if (controller.signal.aborted) return;
       setLiveEvents((eventsPayload.data ?? []).map(mapEvent));
       setRoadSegments(roadsPayload);
@@ -157,6 +158,7 @@ export function RoadIntelligenceApp() {
   useEffect(() => () => requestRef.current?.abort(), []);
 
   const displayEvents = liveEvents ?? (dataMode === "demo" ? demoEvents : []);
+  const displaySources = dataMode === "demo" ? demoSources : sourceRegistry;
   const filteredEvents = useMemo(() => displayEvents.filter((event) => {
     const matchesCategory = category === "ALL" || event.category === category;
     const matchesSource = sourceFilter === "ALL" || event.sourceId === sourceFilter;
@@ -165,7 +167,7 @@ export function RoadIntelligenceApp() {
   }), [displayEvents, category, sourceFilter, query]);
 
   const selectedEvent = filteredEvents.find((event) => event.id === selected) ?? null;
-  const connectedSources = sourceRegistry.filter((source) => source.status === "connected").length;
+  const connectedSources = displaySources.filter((source) => source.status === "connected").length;
   const latestEventAt = liveEvents?.reduce<string | null>((latest, event) => {
     const candidate = event.sourceUpdatedAt ?? event.observedAt ?? event.publishedAt;
     return candidate && (!latest || candidate > latest) ? candidate : latest;
@@ -187,7 +189,7 @@ export function RoadIntelligenceApp() {
           <div className="workspace-label">WORKSPACE</div>
           <div className="workspace-select"><div className="workspace-symbol">G</div><div><strong>Global network</strong><small>All territories</small></div><ChevronDown size={15}/></div>
           <div className="nav-label">OBSERVATORY</div>
-          <nav>{navItems.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {setActiveNav(id); setMobileMenu(false);}} className={activeNav === id ? "nav-item active" : "nav-item"}><Icon size={17}/>{label}{id === "sources" && <span className="nav-count">{String(sourceRegistry.length).padStart(2,"0")}</span>}</button>)}</nav>
+          <nav>{navItems.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {setActiveNav(id); setMobileMenu(false);}} className={activeNav === id ? "nav-item active" : "nav-item"}><Icon size={17}/>{label}{id === "sources" && <span className="nav-count">{String(displaySources.length).padStart(2,"0")}</span>}</button>)}</nav>
 
           <div className="sidebar-divider"/>
           {activeNav === "map" && <>
@@ -197,7 +199,7 @@ export function RoadIntelligenceApp() {
             <label className="field-label" htmlFor="category-filter">Category</label>
             <select id="category-filter" value={category} onChange={(e) => setCategory(e.target.value)}><option value="ALL">All categories</option>{Object.entries(categoryLabels).map(([key,value]) => <option value={key} key={key}>{value}</option>)}</select>
             <label className="field-label" htmlFor="source-filter">Data source</label>
-            <select id="source-filter" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}><option value="ALL">All sources</option>{sourceRegistry.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}</select>
+            <select id="source-filter" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}><option value="ALL">All sources</option>{displaySources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}</select>
             <div className="filter-heading layers-heading"><span>MAP LAYERS</span><Layers3 size={14}/></div>
             <button className={`layer-toggle ${showRoads ? "layer-on" : ""}`} onClick={() => setShowRoads(!showRoads)}><span className="layer-swatch road-swatch"/><span>Imported road segments</span><span className="toggle"><i/></span></button>
             <button className={`layer-toggle ${showHeatmap ? "layer-on" : ""}`} onClick={() => setShowHeatmap(!showHeatmap)}><span className="layer-swatch heat-swatch"/><span>Event density</span><span className="toggle"><i/></span></button>
@@ -213,15 +215,15 @@ export function RoadIntelligenceApp() {
           <div className="metric-grid">
             <Metric icon={<CircleDot size={16}/>} label="EVENTS IN VIEW" value={String(filteredEvents.length).padStart(2,"0")} delta={dataMode === "database" ? "Persisted records" : dataMode === "demo" ? "Illustrative sample" : "Waiting for database"} tone="blue"/>
             <Metric icon={<AlertTriangle size={16}/>} label="ACTIVE EVENTS" value={String(filteredEvents.filter(e=>e.status==="active").length).padStart(2,"0")} delta={dataMode === "database" ? "Current database state" : "Not operational data"} tone="amber"/>
-            <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value={String(sourceRegistry.length).padStart(2,"0")} delta={`${connectedSources} connected · ${sourceRegistry.length - connectedSources} not active`} tone="cyan"/>
+            <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value={String(displaySources.length).padStart(2,"0")} delta={`${connectedSources} connected · ${displaySources.length - connectedSources} not active`} tone="cyan"/>
             <Metric icon={<Signal size={16}/>} label="LATEST SOURCE EVENT" value={latestEventAt ? new Date(latestEventAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "—"} delta={latestEventAt ? new Date(latestEventAt).toLocaleDateString() : "No verified timestamp"} tone="neutral"/>
           </div>
 
           {activeNav === "map" ? <div className="map-card">
             <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">{dataMode === "database" ? "DATABASE" : dataMode === "demo" ? "DEMO PREVIEW" : "CONNECTING"}</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span></div></div>
-            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} selectedId={selected} onSelect={setSelected} onViewportChange={handleViewportChange} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description || "No description supplied by the source."}</p><div className="detail-row"><span>Source</span><strong>{selectedEvent.sourceName ?? sourceRegistry.find(s=>s.id===selectedEvent.sourceId)?.name ?? selectedEvent.sourceId}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-row"><span>Observed</span><strong>{selectedEvent.observedAt ? new Date(selectedEvent.observedAt).toLocaleString() : "Not supplied"}</strong></div>{selectedEvent.isDemo ? <div className="detail-demo">Illustrative preview data · not a verified observation</div> : <div className="detail-demo">Raw record: {selectedEvent.rawRecordId ?? "Reference unavailable"} · Parser: {selectedEvent.parserVersion ?? "Not supplied"}</div>}</div>}</div>
+            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} selectedId={selected} onSelect={setSelected} onViewportChange={handleViewportChange} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description || "No description supplied by the source."}</p><div className="detail-row"><span>Source</span><strong>{selectedEvent.sourceName ?? displaySources.find(s=>s.id===selectedEvent.sourceId)?.name ?? selectedEvent.sourceId}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-row"><span>Observed</span><strong>{selectedEvent.observedAt ? new Date(selectedEvent.observedAt).toLocaleString() : "Not supplied"}</strong></div>{selectedEvent.isDemo ? <div className="detail-demo">Illustrative preview data · not a verified observation</div> : <div className="detail-demo">Raw record: {selectedEvent.rawRecordId ?? "Reference unavailable"} · Parser: {selectedEvent.parserVersion ?? "Not supplied"}</div>}</div>}</div>
             <div className="map-footer"><span><LocateFixed size={14}/> Global extent · live viewport queries</span><span>{filteredEvents.length} {dataMode === "database" ? "persisted records" : "illustrative records"} <span className="footer-divider">·</span> {roadSegments.features.length} road segments{roadsTruncated ? " · segment result capped" : ""}</span></div>
-          </div> : activeNav === "analytics" ? <AnalyticsPanel/> : <SectionPanel activeNav={activeNav} sources={sourceRegistry}/>}
+          </div> : activeNav === "analytics" ? <AnalyticsPanel/> : <SectionPanel activeNav={activeNav} sources={displaySources}/>}
           <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT COMPUTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
         </section>
       </div>
