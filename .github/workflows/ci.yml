@@ -29,6 +29,13 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: Export generated npm lockfile for reproducibility
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-lockfile-bootstrap
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Apply and verify PostGIS migration
         env:
           DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
