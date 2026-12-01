@@ -28,26 +28,33 @@ CREATE TABLE IF NOT EXISTS raw_records (
  ingestion_run_id uuid REFERENCES ingestion_runs(id), external_id text,
  fetched_at timestamptz NOT NULL DEFAULT now(), source_updated_at timestamptz,
  content_hash text NOT NULL, content_type text NOT NULL,
- payload_text text, payload_json jsonb, payload_bytes bytea,
+ -- Canonical capture: exact bytes received from the provider, for every media type.
+ -- Text/JSON columns are optional parsed projections and never replace the raw bytes.
+ payload_bytes bytea NOT NULL, payload_text text, payload_json jsonb,
  processing_status text NOT NULL DEFAULT 'PENDING' CHECK (processing_status IN ('PENDING','PROCESSED','FAILED','IGNORED')),
- processing_error text, parser_version text,
- CHECK (num_nonnulls(payload_text, payload_json, payload_bytes) = 1)
+ processing_error text, parser_version text
 );
 CREATE INDEX IF NOT EXISTS raw_records_source_fetched_idx ON raw_records(source_id, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS raw_records_source_hash_idx ON raw_records(source_id, content_hash);
 CREATE INDEX IF NOT EXISTS raw_records_pending_idx ON raw_records(processing_status) WHERE processing_status = 'PENDING';
 
--- Processing metadata may change, but a captured source payload must not be rewritten.
+-- Captured bytes and provenance are immutable; only processing metadata may change.
 CREATE OR REPLACE FUNCTION protect_raw_record_payload() RETURNS trigger AS $raw$
 BEGIN
  IF ROW(OLD.source_id, OLD.external_id, OLD.fetched_at, OLD.source_updated_at,
-        OLD.content_hash, OLD.content_type, OLD.payload_text, OLD.payload_json, OLD.payload_bytes)
+        OLD.content_hash, OLD.content_type, OLD.payload_bytes, OLD.payload_text, OLD.payload_json)
     IS DISTINCT FROM
     ROW(NEW.source_id, NEW.external_id, NEW.fetched_at, NEW.source_updated_at,
-        NEW.content_hash, NEW.content_type, NEW.payload_text, NEW.payload_json, NEW.payload_bytes) THEN
+        NEW.content_hash, NEW.content_type, NEW.payload_bytes, NEW.payload_text, NEW.payload_json) THEN
    RAISE EXCEPTION 'Original raw record content and provenance are immutable';
  END IF;
  RETURN NEW;
+END;
+$raw$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION reject_raw_record_delete() RETURNS trigger AS $raw$
+BEGIN
+ RAISE EXCEPTION 'Raw records are immutable and cannot be deleted';
 END;
 $raw$ LANGUAGE plpgsql;
 
@@ -55,6 +62,10 @@ DROP TRIGGER IF EXISTS raw_records_payload_immutable ON raw_records;
 CREATE TRIGGER raw_records_payload_immutable
  BEFORE UPDATE ON raw_records
  FOR EACH ROW EXECUTE FUNCTION protect_raw_record_payload();
+DROP TRIGGER IF EXISTS raw_records_delete_immutable ON raw_records;
+CREATE TRIGGER raw_records_delete_immutable
+ BEFORE DELETE ON raw_records
+ FOR EACH ROW EXECUTE FUNCTION reject_raw_record_delete();
 
 CREATE TABLE IF NOT EXISTS road_segments (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text NOT NULL REFERENCES data_sources(id),
