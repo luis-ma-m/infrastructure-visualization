@@ -1,0 +1,101 @@
+# Normalization contract
+
+**Status:** implementation contract for the next ingestion milestone  
+**Scope:** versioned transformation of immutable raw captures into canonical road events.
+
+This document is normative for parser implementations. A parser must not change the raw connector contract or mutate captured bytes.
+
+## 1. Pipeline boundary
+
+`DataSourceConnector.fetchLatest()` returns one `RawCapture`: a single provider response, not a list of normalized records. The ingestion service persists its exact `payload` bytes in `raw_records.payload_bytes`, computes SHA-256 over those bytes, and records the source, fetch time, optional provider timestamp, content type and transport metadata.
+
+The parser runs later against a persisted `raw_record_id`. It must never fetch the provider itself. This keeps acquisition, parsing and persistence independently retryable.
+
+## 2. Versioned parser interface
+
+Implement a parser registry keyed by the stable source ID and an explicit semantic parser version. The interface should be equivalent to:
+
+```ts
+interface RawRecordParser<T> {
+  readonly sourceId: string;
+  readonly parserVersion: string; // immutable release identifier, e.g. "1.0.0"
+  supports(contentType: string): boolean;
+  parse(input: {
+    payload: Buffer;
+    contentType: string;
+    fetchedAt: Date;
+    sourceUpdatedAt: Date | null;
+  }): Promise<ParseResult<T>>;
+}
+```
+
+A parser version is immutable: bug fixes that can change output require a new version. Never silently reinterpret old output under the same version.
+
+## 3. Normalized event contract
+
+Each accepted source item maps to one canonical `RoadEvent` with:
+
+- Stable source identity: `source_id`, provider `external_id` where present, and `raw_record_id`.
+- Classification: canonical `category`, optional `subcategory`, and original provider type/code retained in `provenance`.
+- Description: title and description without inventing missing values.
+- Severity: preserve the provider's original severity/code. Map to a canonical severity only when the mapping is documented; otherwise leave canonical severity unknown and retain the original value.
+- Status: map only explicit source semantics to ACTIVE, CLEARED, PLANNED or UNKNOWN. Do not infer CLEARED merely because an event disappears from a later feed.
+- Time: keep occurred/published/source-updated/observed/expected-end timestamps distinct. Parse explicit offsets to UTC. Never substitute ingestion time for a source event time.
+- Geography: valid PostGIS geometry in SRID 4326. Convert from the source CRS explicitly; validate coordinates and geometry type. GeoJSON coordinate order is longitude, latitude. Preserve the source geometry/CRS in provenance where useful.
+- Road matching: `road_segment_id` remains null unless a defensible match exists. Never fabricate a road reference.
+- Provenance: source ID, external ID, raw record ID, parser version, original category/severity/status codes, source timestamps, and any transformations or warnings.
+
+Allowed canonical categories are the database enum/check values: ACCIDENT, ROADWORK, ROAD_CLOSURE, OBSTRUCTION, HAZARD, CONGESTION, WEATHER, ROAD_SURFACE, INFRASTRUCTURE_DEFECT and UNKNOWN. Do not classify a traffic incident as a physical infrastructure defect without physical evidence.
+
+## 4. Parse result and failure policy
+
+The parser should return accepted events plus item-level diagnostics, not fail the whole feed because one item is malformed:
+
+```ts
+interface ParseResult<T> {
+  records: T[];
+  rejected: Array<{ sourceItemId?: string; code: string; message: string }>;
+  warnings: Array<{ sourceItemId?: string; code: string; message: string }>;
+}
+```
+
+A structurally invalid document or unsupported media type fails the raw record processing attempt. A valid document with invalid individual items may complete as PARTIAL; rejected items must be counted and diagnosable. Do not log full payloads or secrets.
+
+## 5. Persistence and history
+
+- `raw_records` is immutable. Parsing reads it; it does not rewrite it.
+- `road_events` is the latest canonical projection for a source event, keyed by source and external ID when the provider supplies one.
+- Every accepted normalized projection creates an append-only `road_event_history` snapshot containing the complete canonical snapshot and `parser_version`.
+- Snapshot idempotency key is `(road_event_id, raw_record_id, parser_version)`. Reprocessing the same capture with the same parser version must not duplicate history. Reprocessing with a new parser version must create a distinct snapshot.
+- Never delete previous snapshots when a new parser version changes the result. The current `road_events` row may be updated to the latest accepted projection, but the history remains immutable.
+- Items without a stable provider identifier need a deterministic, documented identity strategy. Do not use array position as identity.
+
+## 6. Geometry and quality checks
+
+Before persistence, validate:
+1. Geometry is parseable, non-empty and valid.
+2. Coordinates fall within legal longitude/latitude bounds after CRS transformation.
+3. Geometry is represented in SRID 4326.
+4. Event category and status satisfy the canonical constraints.
+5. Confidence, if supplied, is between 0 and 1 and has a documented interpretation.
+6. Source timestamps are valid and retain their semantic meaning.
+7. Every accepted event references its originating raw record and parser version.
+
+Record counts separately: source items observed, accepted, rejected, and history snapshots inserted. A zero-event parse is not automatically a failure; preserve the distinction between an empty provider feed and a parser failure.
+
+## 7. DGT SRTI first implementation
+
+The DGT parser must first establish the actual RDF/DATEX II item structure from captured samples and the published model. Do not assume one RDF subject equals one event without validating it. Build fixtures from legally usable, redacted real captures where possible; include malformed, empty and multi-event documents.
+
+The parser must not infer pavement defects from traffic disruption messages. Its initial output is traffic events only, with source codes and original severity/status retained in provenance.
+
+## 8. Acceptance criteria for the parser milestone
+
+- A persisted raw capture can be parsed without network access.
+- Parser version and raw record ID are present on every accepted event and history snapshot.
+- Same raw record + same parser version is idempotent.
+- Same raw record + newer parser version creates a new history snapshot.
+- Invalid items are isolated and counted; malformed documents fail clearly.
+- Geometry, timestamps, categories, severity and status are validated and mapped according to explicit rules.
+- No raw payload is overwritten and no source facts are fabricated.
+- Unit fixtures cover normal, edge and malformed cases.
