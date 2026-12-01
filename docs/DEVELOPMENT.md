@@ -30,6 +30,12 @@ npm ci
 npm run dev
 ```
 
+## Architecture contracts
+
+- [Normalization contract](NORMALIZATION_CONTRACT.md): parser versioning, canonical event mapping, geometry/time validation, error isolation and append-only history.
+- `DataSourceConnector.fetchLatest()` returns one raw provider capture. It does not return normalized events; parsers consume persisted raw records offline.
+- `road_event_history` is idempotent per `(road_event_id, raw_record_id, parser_version)`. A new parser version can therefore preserve a distinct normalized snapshot for the same raw capture.
+
 ## API
 - `GET /api/v1/health` checks PostgreSQL and PostGIS readiness.
 - `GET /api/v1/sources` returns the persistent source registry.
