@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS road_events (
  status text NOT NULL DEFAULT 'UNKNOWN' CHECK (status IN ('ACTIVE','CLEARED','PLANNED','UNKNOWN')),
  geometry geometry(Geometry, 4326), road_segment_id uuid REFERENCES road_segments(id),
  country_code char(2), administrative_area text, occurred_at timestamptz, published_at timestamptz,
- source_updated_at timestamptz, observed_at timestamptz NOT NULL, expected_end_at timestamptz,
+ source_updated_at timestamptz, observed_at timestamptz, expected_end_at timestamptz,
  confidence numeric(4,3) CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
  parser_version text NOT NULL, provenance jsonb NOT NULL DEFAULT '{}'::jsonb,
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS road_observations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text NOT NULL REFERENCES data_sources(id),
  raw_record_id uuid NOT NULL REFERENCES raw_records(id), observation_type text NOT NULL,
  value double precision, unit text, geometry geometry(Geometry, 4326),
- road_segment_id uuid REFERENCES road_segments(id), observed_at timestamptz NOT NULL,
+ road_segment_id uuid REFERENCES road_segments(id), observed_at timestamptz,
  confidence numeric(4,3) CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
  provenance jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -125,8 +125,8 @@ CREATE INDEX IF NOT EXISTS road_observations_observed_idx ON road_observations(o
 
 CREATE TABLE IF NOT EXISTS event_groups (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), canonical_category text NOT NULL,
- geometry geometry(Geometry, 4326), first_observed_at timestamptz NOT NULL,
- last_observed_at timestamptz NOT NULL, confidence numeric(4,3), created_at timestamptz NOT NULL DEFAULT now()
+ geometry geometry(Geometry, 4326), first_observed_at timestamptz,
+ last_observed_at timestamptz, confidence numeric(4,3), created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS event_group_members (
  event_group_id uuid NOT NULL REFERENCES event_groups(id) ON DELETE CASCADE,
