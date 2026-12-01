@@ -27,9 +27,11 @@ CREATE TABLE IF NOT EXISTS raw_records (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text NOT NULL REFERENCES data_sources(id),
  ingestion_run_id uuid REFERENCES ingestion_runs(id), external_id text,
  fetched_at timestamptz NOT NULL DEFAULT now(), source_updated_at timestamptz,
- content_hash text NOT NULL, payload jsonb NOT NULL,
+ content_hash text NOT NULL, content_type text NOT NULL,
+ payload_text text, payload_json jsonb, payload_bytes bytea,
  processing_status text NOT NULL DEFAULT 'PENDING' CHECK (processing_status IN ('PENDING','PROCESSED','FAILED','IGNORED')),
- processing_error text, parser_version text, UNIQUE (source_id, content_hash)
+ processing_error text, parser_version text,
+ CHECK (num_nonnulls(payload_text, payload_json, payload_bytes) = 1)
 );
 CREATE INDEX IF NOT EXISTS raw_records_source_fetched_idx ON raw_records(source_id, fetched_at DESC);
 CREATE INDEX IF NOT EXISTS raw_records_source_hash_idx ON raw_records(source_id, content_hash);
@@ -64,6 +66,20 @@ CREATE INDEX IF NOT EXISTS road_events_geometry_idx ON road_events USING GIST (g
 CREATE INDEX IF NOT EXISTS road_events_observed_idx ON road_events(observed_at DESC);
 CREATE INDEX IF NOT EXISTS road_events_category_status_idx ON road_events(category, status);
 CREATE INDEX IF NOT EXISTS road_events_segment_idx ON road_events(road_segment_id);
+
+-- Append-only normalized snapshots allow event evolution to be reconstructed
+-- without treating the current road_events row as the complete history.
+CREATE TABLE IF NOT EXISTS road_event_history (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ road_event_id uuid NOT NULL REFERENCES road_events(id) ON DELETE CASCADE,
+ raw_record_id uuid NOT NULL REFERENCES raw_records(id),
+ recorded_at timestamptz NOT NULL DEFAULT now(),
+ parser_version text NOT NULL,
+ normalized_snapshot jsonb NOT NULL,
+ UNIQUE (road_event_id, raw_record_id)
+);
+CREATE INDEX IF NOT EXISTS road_event_history_event_recorded_idx
+ ON road_event_history(road_event_id, recorded_at DESC);
 
 CREATE TABLE IF NOT EXISTS road_observations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text NOT NULL REFERENCES data_sources(id),
