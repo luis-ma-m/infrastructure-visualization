@@ -93,12 +93,14 @@ export async function runSourceIngestion(connector: DataSourceConnector): Promis
         [runId, message]
       ).catch(() => undefined);
     }
-    await client.query(
-      `UPDATE data_sources SET integration_status = 'DEGRADED',
-        last_error_at = now(), last_error_message = $2, updated_at = now()
-       WHERE id = $1`,
-      [connector.sourceId, message]
-    ).catch(() => undefined);
+    if (runId) {
+      await client.query(
+        `UPDATE data_sources SET integration_status = 'DEGRADED',
+          last_error_at = now(), last_error_message = $2, updated_at = now()
+         WHERE id = $1`,
+        [connector.sourceId, message]
+      ).catch(() => undefined);
+    }
     throw error;
   } finally {
     client.release();
