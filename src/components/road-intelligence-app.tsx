@@ -109,6 +109,8 @@ export function RoadIntelligenceApp() {
   const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>([]);
   const [roadSegments, setRoadSegments] = useState<RoadSegmentFeatureCollection>(emptyRoadSegments);
   const [roadsTruncated, setRoadsTruncated] = useState(false);
+  const [eventsTruncated, setEventsTruncated] = useState(false);
+  const [eventsTotal, setEventsTotal] = useState<number | null>(null);
   const [roadsAvailable, setRoadsAvailable] = useState(true);
   const requestRef = useRef<AbortController | null>(null);
 
@@ -144,6 +146,8 @@ export function RoadIntelligenceApp() {
       const roadsPayload = roadsResponse.ok ? await roadsResponse.json() : emptyRoadSegments;
       if (controller.signal.aborted) return;
       setLiveEvents((eventsPayload.data ?? []).map(mapEvent));
+      setEventsTruncated(Boolean(eventsPayload.pagination?.hasMore));
+      setEventsTotal(typeof eventsPayload.pagination?.total === "number" ? eventsPayload.pagination.total : null);
       setRoadSegments(roadsPayload);
       setRoadsAvailable(roadsResponse.ok);
       setRoadsTruncated(Boolean(roadsPayload.truncated));
@@ -151,6 +155,8 @@ export function RoadIntelligenceApp() {
     } catch {
       if (controller.signal.aborted) return;
       setLiveEvents(null);
+      setEventsTruncated(false);
+      setEventsTotal(null);
       setRoadSegments(emptyRoadSegments);
       setRoadsAvailable(false);
       setRoadsTruncated(false);
@@ -216,7 +222,7 @@ export function RoadIntelligenceApp() {
           <div className="page-heading"><div><div className="eyebrow">GEOSPATIAL INTELLIGENCE <span>•</span> WORLDWIDE</div><h1>{activeNav === "map" ? "Road network observatory" : navItems.find(n => n.id === activeNav)?.label}</h1><p>Explore road events, infrastructure context and data coverage across territories.</p></div><div className="heading-actions"><button className="secondary-button"><Clock3 size={15}/> Current extent <ChevronDown size={13}/></button><button className="primary-button"><RadioTower size={15}/> {connectedSources} connected sources</button></div></div>
 
           <div className="metric-grid">
-            <Metric icon={<CircleDot size={16}/>} label="EVENTS IN VIEW" value={String(filteredEvents.length).padStart(2,"0")} delta={dataMode === "database" ? "Persisted records" : dataMode === "demo" ? "Illustrative sample" : "Waiting for database"} tone="blue"/>
+            <Metric icon={<CircleDot size={16}/>} label="EVENTS IN VIEW" value={String(filteredEvents.length).padStart(2,"0")} delta={dataMode === "database" ? eventsTruncated ? "First 500 loaded · more available" : "Persisted records" : dataMode === "demo" ? "Illustrative sample" : "Waiting for database"} tone="blue"/>
             <Metric icon={<AlertTriangle size={16}/>} label="ACTIVE EVENTS" value={String(filteredEvents.filter(e=>e.status==="active").length).padStart(2,"0")} delta={dataMode === "database" ? "Current database state" : "Not operational data"} tone="amber"/>
             <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value={String(displaySources.length).padStart(2,"0")} delta={`${connectedSources} connected · ${displaySources.length - connectedSources} not active`} tone="cyan"/>
             <Metric icon={<Signal size={16}/>} label="LATEST SOURCE EVENT" value={latestEventAt ? new Date(latestEventAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "—"} delta={latestEventAt ? new Date(latestEventAt).toLocaleDateString() : "No verified timestamp"} tone="neutral"/>
