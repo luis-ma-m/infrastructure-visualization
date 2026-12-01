@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
       pool.query(`SELECT COUNT(*)::int AS total FROM road_segments ${filter}`, values),
       pool.query(`SELECT MAX(r.fetched_at) AS latest_capture_at
         FROM raw_records r JOIN data_sources s ON s.id = r.source_id
-        ${country ? "WHERE $1 = ANY(s.country_codes)" : ""}`, values)
+        ${country ? "WHERE cardinality(s.country_codes) = 0 OR $1 = ANY(s.country_codes)" : ""}`, values)
     ]);
 
     return NextResponse.json({
