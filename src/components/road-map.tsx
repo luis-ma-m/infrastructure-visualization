@@ -30,7 +30,6 @@ export function RoadMap({ events, selectedId, onSelect, showHeatmap, showRoads }
       zoom: 4.1,
       minZoom: 1.5,
       maxZoom: 18,
-      attributionControl: true
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
