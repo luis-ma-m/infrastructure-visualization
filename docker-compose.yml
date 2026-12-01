@@ -1,0 +1,20 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.5
+    container_name: road-intelligence-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: road_intelligence
+      POSTGRES_USER: roadintel
+      POSTGRES_PASSWORD: roadintel_local
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roadintel -d road_intelligence"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  postgis_data:
