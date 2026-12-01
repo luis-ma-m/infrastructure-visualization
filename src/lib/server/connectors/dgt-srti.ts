@@ -23,6 +23,28 @@ function sourceTimestamp(value: string | null): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+async function readLimitedBody(response: Response): Promise<Buffer> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("DGT SRTI response has no readable body");
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_PAYLOAD_BYTES) {
+        await reader.cancel();
+        throw new Error(`DGT SRTI payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
 export class DgtSrtiConnector implements DataSourceConnector {
   readonly sourceId = "dgt-srti";
   private readonly endpoint: URL;
@@ -69,9 +91,8 @@ export class DgtSrtiConnector implements DataSourceConnector {
       throw new Error(`DGT SRTI payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
     }
 
-    const payload = Buffer.from(await response.arrayBuffer());
+    const payload = await readLimitedBody(response);
     if (payload.length === 0) throw new Error("DGT SRTI returned an empty payload");
-    if (payload.length > MAX_PAYLOAD_BYTES) throw new Error(`DGT SRTI payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
 
     const fetchedAt = new Date();
     const lastModified = response.headers.get("last-modified");
