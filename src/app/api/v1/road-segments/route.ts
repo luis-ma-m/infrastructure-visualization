@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     coordinates[0] < -180 || coordinates[0] > 180 || coordinates[2] < -180 || coordinates[2] > 180 ||
     coordinates[1] < -90 || coordinates[1] > 90 || coordinates[3] < -90 || coordinates[3] > 90 ||
     coordinates[1] >= coordinates[3]
-  ) return NextResponse.json({ error: "bbox must be west,south,east,north in WGS84; antimeridian-crossing boxes are split into two spatial searches." }, { status: 400 });
+  ) return NextResponse.json({ error: "bbox must contain valid west,south,east,north WGS84 coordinates." }, { status: 400 });
 
   const limit = Number(params.get("limit") ?? 3000);
   if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return NextResponse.json({ error: "limit must be an integer between 1 and 10000." }, { status: 400 });
