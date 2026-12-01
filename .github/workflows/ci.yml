@@ -35,15 +35,21 @@ jobs:
           DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
         run: |
           node --input-type=module <<'NODE'
-          import { readFile } from "node:fs/promises";
+          import { readFile, readdir } from "node:fs/promises";
           import { createHash } from "node:crypto";
           import pg from "pg";
 
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
           await client.connect();
           try {
-            const migration = await readFile("database/migrations/0001_initial_schema.sql", "utf8");
-            await client.query(migration);
+            const migrationFiles = (await readdir("database/migrations"))
+              .filter((file) => /^\\d+_.*\\.sql$/.test(file))
+              .sort();
+            if (migrationFiles.length === 0) throw new Error("No database migrations found");
+            for (const file of migrationFiles) {
+              await client.query(await readFile(`database/migrations/${file}`, "utf8"));
+              console.log(`Applied migration: ${file}`);
+            }
             const result = await client.query(`
               SELECT
                 PostGIS_Full_Version() AS postgis_version,
@@ -53,11 +59,15 @@ jobs:
                   WHERE table_schema = 'public' AND table_name = 'raw_records'
                     AND column_name = 'payload_bytes') AS raw_bytes_required,
                 EXISTS (SELECT 1 FROM pg_trigger
-                  WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected
+                  WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
+                (SELECT license_name FROM data_sources WHERE id = 'dgt-srti') AS dgt_license,
+                (SELECT polling_interval_seconds FROM data_sources WHERE id = 'dgt-srti') AS dgt_polling_interval
             `);
             const checks = result.rows[0];
             if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
-                !checks.raw_bytes_required || !checks.raw_delete_protected) {
+                !checks.raw_bytes_required || !checks.raw_delete_protected ||
+                checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
+                checks.dgt_polling_interval !== 300) {
               throw new Error("PostGIS migration verification failed");
             }
             const payload = Buffer.from("raw-payload-integrity-test");
