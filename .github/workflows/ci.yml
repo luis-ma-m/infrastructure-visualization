@@ -1,0 +1,85 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgis:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_DB: road_intelligence
+          POSTGRES_USER: roadintel
+          POSTGRES_PASSWORD: roadintel_local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U roadintel -d road_intelligence"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Apply and verify PostGIS migration
+        env:
+          DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          import { createHash } from "node:crypto";
+          import pg from "pg";
+
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          await client.connect();
+          try {
+            const migration = await readFile("database/migrations/0001_initial_schema.sql", "utf8");
+            await client.query(migration);
+            const result = await client.query(`
+              SELECT
+                PostGIS_Full_Version() AS postgis_version,
+                to_regclass('public.raw_records') IS NOT NULL AS has_raw_records,
+                to_regclass('public.road_event_history') IS NOT NULL AS has_event_history,
+                (SELECT is_nullable = 'NO' FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'raw_records'
+                    AND column_name = 'payload_bytes') AS raw_bytes_required,
+                EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected
+            `);
+            const checks = result.rows[0];
+            if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
+                !checks.raw_bytes_required || !checks.raw_delete_protected) {
+              throw new Error("PostGIS migration verification failed");
+            }
+            const payload = Buffer.from("raw-payload-integrity-test");
+            const hash = createHash("sha256").update(payload).digest("hex");
+            const inserted = await client.query(
+              "INSERT INTO raw_records (source_id, content_hash, content_type, payload_bytes) VALUES ('osm', $1, 'application/octet-stream', $2) RETURNING id",
+              [hash, payload]
+            );
+            let deleteWasBlocked = false;
+            try {
+              await client.query("DELETE FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
+            } catch (error) {
+              deleteWasBlocked = String(error).includes("Raw records are immutable");
+            }
+            if (!deleteWasBlocked) throw new Error("Raw record DELETE protection did not reject deletion");
+            const retained = await client.query("SELECT count(*)::int AS count FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
+            if (retained.rows[0].count !== 1) throw new Error("Raw record was not retained after rejected deletion");
+            console.log("PostGIS migration and raw-record integrity verified:", checks.postgis_version);
+          } finally {
+            await client.end();
+          }
+          NODE
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build

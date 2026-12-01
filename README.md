@@ -21,7 +21,7 @@ Plataforma internacional de inteligencia geoespacial para agregar, normalizar y 
 4. Explorador geográfico global.
 5. Analítica básica con métricas conscientes de cobertura.
 
-## Stack previsto
+## Stack
 
 - Next.js + TypeScript
 - PostgreSQL + PostGIS
@@ -33,11 +33,10 @@ Plataforma internacional de inteligencia geoespacial para agregar, normalizar y 
 
 - [RCD — Requisitos de datos y diseño de componentes](docs/RCD.md)
 - [PRD — Product Requirements Document](docs/PRD.md)
+- [Guía de desarrollo local](docs/DEVELOPMENT.md)
 
 ## Estado
 
 Foundation en construcción. Las integraciones externas deben habilitarse solo después de comprobar licencias, disponibilidad, límites y credenciales. No se incluyen datos sintéticos como si fueran datos reales.
 
-## Desarrollo
-
-Los comandos y variables de entorno se documentarán al cerrar la primera configuración ejecutable.
+Consulta [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) para requisitos, variables de entorno, arranque de PostGIS, migración inicial y endpoints disponibles.
