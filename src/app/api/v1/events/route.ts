@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
       }
       if (coordinates[0] <= coordinates[2]) {
         values.push(...coordinates);
-        const box = `ST_MakeEnvelope(${values.length - 3}, ${values.length - 2}, ${values.length - 1}, ${values.length}, 4326)`;
+        const box = `ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`;
         where.push(`e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})`);
       } else {
         values.push(coordinates[0], coordinates[1], 180, coordinates[3], -180, coordinates[1], coordinates[2], coordinates[3]);
