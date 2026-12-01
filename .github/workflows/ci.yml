@@ -28,6 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - run: npm install
       - name: Apply and verify PostGIS migration
         env:
@@ -46,10 +47,16 @@ jobs:
               SELECT
                 PostGIS_Full_Version() AS postgis_version,
                 to_regclass('public.raw_records') IS NOT NULL AS has_raw_records,
-                to_regclass('public.road_event_history') IS NOT NULL AS has_event_history
+                to_regclass('public.road_event_history') IS NOT NULL AS has_event_history,
+                (SELECT is_nullable = 'NO' FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'raw_records'
+                    AND column_name = 'payload_bytes') AS raw_bytes_required,
+                EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected
             `);
             const checks = result.rows[0];
-            if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history) {
+            if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
+                !checks.raw_bytes_required || !checks.raw_delete_protected) {
               throw new Error("PostGIS migration verification failed");
             }
             console.log("PostGIS migration verified:", checks.postgis_version);
