@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS raw_records (
  processing_error text, parser_version text, UNIQUE (source_id, content_hash)
 );
 CREATE INDEX IF NOT EXISTS raw_records_source_fetched_idx ON raw_records(source_id, fetched_at DESC);
+CREATE INDEX IF NOT EXISTS raw_records_source_hash_idx ON raw_records(source_id, content_hash);
 CREATE INDEX IF NOT EXISTS raw_records_pending_idx ON raw_records(processing_status) WHERE processing_status = 'PENDING';
 
 CREATE TABLE IF NOT EXISTS road_segments (
@@ -91,7 +92,7 @@ INSERT INTO data_sources
 (id,name,provider,country_codes,coverage_description,data_categories,format,access_kind,endpoint,authentication_type,license_name,redistribution_allowed,enabled,integration_status)
 VALUES
 ('dgt-srti','DGT SRTI','Dirección General de Tráfico',ARRAY['ES'],'Spain; excludes territories with separate regional providers',ARRAY['TRAFFIC_EVENT'],'RDF/DATEX II','OPEN_DATA','https://infocar.dgt.es/datex2/lod/dgt/incidencias.rdf','NONE','To be verified',NULL,false,'PLANNED'),
-('osm','OpenStreetMap','OpenStreetMap contributors',ARRAY[]::text[],'Global',ARRAY['ROAD_NETWORK','ROAD_SEGMENT'],'PBF/Overpass','OPEN_DATA','https://download.geofabrik.de/','NONE','ODbL 1.0',true,false,'PLANNED'),
+('osm','OpenStreetMap','OpenStreetMap contributors',ARRAY[]::text[],'Global',ARRAY['ROAD_NETWORK','ROAD_SEGMENT'],'PBF/Overpass','OPEN_DATA','https://download.geofabrik.de/','NONE','ODbL 1.0',NULL,false,'PLANNED'),
 ('open-meteo','Open-Meteo','Open-Meteo',ARRAY[]::text[],'Global',ARRAY['WEATHER_OBSERVATION'],'REST/JSON','FREE_API','https://archive-api.open-meteo.com/v1/archive','NONE','Check selected API terms',NULL,false,'PLANNED'),
 ('sct','SCT','Servei Català de Trànsit',ARRAY['ES'],'Catalonia',ARRAY['TRAFFIC_EVENT'],'DATEX II','OPEN_DATA',NULL,'NONE','To be verified',NULL,false,'PLANNED'),
 ('trafikoa','Trafikoa','Basque Government',ARRAY['ES'],'Basque Country',ARRAY['TRAFFIC_EVENT'],'DATEX II','OPEN_DATA',NULL,'NONE','To be verified',NULL,false,'PLANNED')
