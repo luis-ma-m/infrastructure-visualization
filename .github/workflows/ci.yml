@@ -60,12 +60,13 @@ jobs:
                     AND column_name = 'payload_bytes') AS raw_bytes_required,
                 EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
+                to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
                 (SELECT license_name FROM data_sources WHERE id = 'dgt-srti') AS dgt_license,
                 (SELECT polling_interval_seconds FROM data_sources WHERE id = 'dgt-srti') AS dgt_polling_interval
             `);
             const checks = result.rows[0];
             if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
-                !checks.raw_bytes_required || !checks.raw_delete_protected ||
+                !checks.raw_bytes_required || !checks.raw_delete_protected || !checks.versioned_history_key ||
                 checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
                 checks.dgt_polling_interval !== 300) {
               throw new Error("PostGIS migration verification failed");
@@ -85,7 +86,35 @@ jobs:
             if (!deleteWasBlocked) throw new Error("Raw record DELETE protection did not reject deletion");
             const retained = await client.query("SELECT count(*)::int AS count FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
             if (retained.rows[0].count !== 1) throw new Error("Raw record was not retained after rejected deletion");
-            console.log("PostGIS migration and raw-record integrity verified:", checks.postgis_version);
+
+            const event = await client.query(
+              "INSERT INTO road_events (source_id, raw_record_id, category, parser_version) VALUES ('osm', $1, 'UNKNOWN', 'test-parser-v1') RETURNING id",
+              [inserted.rows[0].id]
+            );
+            const eventId = event.rows[0].id;
+            const rawId = inserted.rows[0].id;
+            await client.query(
+              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v1', '{\\"version\\":1}'::jsonb) ON CONFLICT DO NOTHING",
+              [eventId, rawId]
+            );
+            await client.query(
+              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v1', '{\\"version\\":1}'::jsonb) ON CONFLICT DO NOTHING",
+              [eventId, rawId]
+            );
+            await client.query(
+              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v2', '{\\"version\\":2}'::jsonb) ON CONFLICT DO NOTHING",
+              [eventId, rawId]
+            );
+            const history = await client.query(
+              "SELECT parser_version FROM road_event_history WHERE road_event_id = $1 ORDER BY parser_version",
+              [eventId]
+            );
+            if (history.rows.length !== 2 ||
+                history.rows[0].parser_version !== "test-parser-v1" ||
+                history.rows[1].parser_version !== "test-parser-v2") {
+              throw new Error("Versioned event history is not idempotent across parser versions");
+            }
+            console.log("PostGIS migration, raw integrity and parser-versioned history verified:", checks.postgis_version);
           } finally {
             await client.end();
           }
