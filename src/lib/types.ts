@@ -11,22 +11,32 @@ export type EventCategory =
   | "UNKNOWN";
 
 export type SourceKind = "Open data" | "Free API" | "Commercial API" | "Restricted access" | "Experimental";
+export type SourceStatus = "connected" | "planned" | "restricted" | "experimental" | "degraded";
 
 export interface RoadEvent {
   id: string;
   sourceId: string;
+  sourceName?: string;
+  provider?: string;
   externalId?: string;
   category: EventCategory;
   title: string;
   description: string;
   severity?: string;
   status: "active" | "cleared" | "unknown";
-  latitude: number;
-  longitude: number;
+  latitude?: number | null;
+  longitude?: number | null;
   roadName?: string;
   countryCode?: string;
-  publishedAt?: string;
-  observedAt: string;
+  occurredAt?: string | null;
+  publishedAt?: string | null;
+  sourceUpdatedAt?: string | null;
+  observedAt?: string | null;
+  expectedEndAt?: string | null;
+  ingestedAt?: string;
+  rawRecordId?: string;
+  parserVersion?: string;
+  provenance?: Record<string, unknown>;
   confidence?: number;
   isDemo: boolean;
 }
@@ -38,7 +48,28 @@ export interface DataSource {
   coverage: string;
   kind: SourceKind;
   categories: string[];
-  status: "connected" | "planned" | "restricted" | "experimental";
+  status: SourceStatus;
   lastUpdated?: string;
+  lastError?: string | null;
   description: string;
+}
+
+export interface RoadSegmentFeatureCollection {
+  type: "FeatureCollection";
+  features: Array<{
+    type: "Feature";
+    id: string;
+    geometry: { type: "LineString"; coordinates: number[][] } | { type: "MultiLineString"; coordinates: number[][][] };
+    properties: {
+      sourceId?: string;
+      roadName?: string | null;
+      roadReference?: string | null;
+      roadClass?: string | null;
+      surfaceType?: string | null;
+      countryCode?: string;
+      lengthMeters?: number | null;
+    };
+  }>;
+  count?: number;
+  truncated?: boolean;
 }
