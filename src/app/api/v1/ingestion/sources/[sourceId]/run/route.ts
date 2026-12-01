@@ -44,7 +44,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
     const result = await runSourceIngestion(connector);
     return NextResponse.json({ data: result, processing: "PENDING_NORMALIZATION" }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown ingestion error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    // Keep provider, database and infrastructure details out of the public response.
+    console.error("DGT SRTI ingestion failed", {
+      sourceId,
+      errorName: error instanceof Error ? error.name : "UnknownError"
+    });
+    return NextResponse.json({ error: "Ingestion failed. Check the source run diagnostics." }, { status: 502 });
   }
 }
