@@ -24,8 +24,10 @@ export async function GET(request: NextRequest) {
         FROM data_sources s LEFT JOIN road_events e ON e.source_id = s.id
         ${country ? "AND e.country_code = $1" : ""}
         GROUP BY s.id, s.name ORDER BY count DESC, s.name`, values),
-      pool.query("SELECT COUNT(*)::int AS total FROM road_segments"),
-      pool.query("SELECT MAX(fetched_at) AS latest_capture_at FROM raw_records")
+      pool.query(`SELECT COUNT(*)::int AS total FROM road_segments ${filter}`, values),
+      pool.query(`SELECT MAX(r.fetched_at) AS latest_capture_at
+        FROM raw_records r JOIN data_sources s ON s.id = r.source_id
+        ${country ? "WHERE $1 = ANY(s.country_codes)" : ""}`, values)
     ]);
 
     return NextResponse.json({
