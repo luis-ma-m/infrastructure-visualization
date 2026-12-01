@@ -94,16 +94,16 @@ jobs:
             const eventId = event.rows[0].id;
             const rawId = inserted.rows[0].id;
             await client.query(
-              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v1', '{\\"version\\":1}'::jsonb) ON CONFLICT DO NOTHING",
-              [eventId, rawId]
+              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v1', $3::jsonb) ON CONFLICT DO NOTHING",
+              [eventId, rawId, JSON.stringify({ version: 1 })]
             );
             await client.query(
-              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v1', '{\\"version\\":1}'::jsonb) ON CONFLICT DO NOTHING",
-              [eventId, rawId]
+              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v1', $3::jsonb) ON CONFLICT DO NOTHING",
+              [eventId, rawId, JSON.stringify({ version: 1 })]
             );
             await client.query(
-              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v2', '{\\"version\\":2}'::jsonb) ON CONFLICT DO NOTHING",
-              [eventId, rawId]
+              "INSERT INTO road_event_history (road_event_id, raw_record_id, parser_version, normalized_snapshot) VALUES ($1, $2, 'test-parser-v2', $3::jsonb) ON CONFLICT DO NOTHING",
+              [eventId, rawId, JSON.stringify({ version: 2 })]
             );
             const history = await client.query(
               "SELECT parser_version FROM road_event_history WHERE road_event_id = $1 ORDER BY parser_version",
