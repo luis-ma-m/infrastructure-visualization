@@ -59,7 +59,7 @@ interface ParseResult<T> {
 }
 ```
 
-A structurally invalid document or unsupported media type fails the raw record processing attempt. A valid document with invalid individual items may complete as PARTIAL; rejected items must be counted and diagnosable. Do not log full payloads or secrets.
+A structurally invalid document fails the raw record processing attempt and sets `raw_records.processing_status = FAILED`. A valid document is `PROCESSED` even when some individual items are rejected; the corresponding `ingestion_runs.status` is `PARTIAL` when at least one item was rejected, and `SUCCEEDED` when all supported items were handled. Unsupported or intentionally skipped content may be marked `IGNORED` with a reason. Rejected items must be counted and diagnosable. Do not log full payloads or secrets.
 
 ## 5. Persistence and history
 
