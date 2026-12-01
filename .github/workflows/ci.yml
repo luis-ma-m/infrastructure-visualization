@@ -36,6 +36,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { readFile } from "node:fs/promises";
+          import { createHash } from "node:crypto";
           import pg from "pg";
 
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -59,7 +60,22 @@ jobs:
                 !checks.raw_bytes_required || !checks.raw_delete_protected) {
               throw new Error("PostGIS migration verification failed");
             }
-            console.log("PostGIS migration verified:", checks.postgis_version);
+            const payload = Buffer.from("raw-payload-integrity-test");
+            const hash = createHash("sha256").update(payload).digest("hex");
+            const inserted = await client.query(
+              "INSERT INTO raw_records (source_id, content_hash, content_type, payload_bytes) VALUES ('osm', $1, 'application/octet-stream', $2) RETURNING id",
+              [hash, payload]
+            );
+            let deleteWasBlocked = false;
+            try {
+              await client.query("DELETE FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
+            } catch (error) {
+              deleteWasBlocked = String(error).includes("Raw records are immutable");
+            }
+            if (!deleteWasBlocked) throw new Error("Raw record DELETE protection did not reject deletion");
+            const retained = await client.query("SELECT count(*)::int AS count FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
+            if (retained.rows[0].count !== 1) throw new Error("Raw record was not retained after rejected deletion");
+            console.log("PostGIS migration and raw-record integrity verified:", checks.postgis_version);
           } finally {
             await client.end();
           }
