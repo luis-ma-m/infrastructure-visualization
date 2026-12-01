@@ -13,21 +13,7 @@ The parser runs later against a persisted `raw_record_id`. It must never fetch t
 
 ## 2. Versioned parser interface
 
-Implement a parser registry keyed by the stable source ID and an explicit semantic parser version. The interface should be equivalent to:
-
-```ts
-interface RawRecordParser<T> {
-  readonly sourceId: string;
-  readonly parserVersion: string; // immutable release identifier, e.g. "1.0.0"
-  supports(contentType: string): boolean;
-  parse(input: {
-    payload: Buffer;
-    contentType: string;
-    fetchedAt: Date;
-    sourceUpdatedAt: Date | null;
-  }): Promise<ParseResult<T>>;
-}
-```
+The shared TypeScript contracts are defined in `src/lib/server/parsers/types.ts`. Implementations must satisfy `RawRecordParser<T>` and return a `ParseResult<T>`. The input includes the persisted raw record ID and source identity, as well as the exact payload bytes and capture timestamps.
 
 A parser version is immutable: bug fixes that can change output require a new version. Never silently reinterpret old output under the same version.
 
