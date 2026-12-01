@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
         coordinates[3] < -90 || coordinates[3] > 90 ||
         coordinates[1] >= coordinates[3]
       ) {
-        return NextResponse.json({ error: "bbox must be west,south,east,north in WGS84; antimeridian-crossing boxes are split into two spatial searches." }, { status: 400 });
+        return NextResponse.json({ error: "bbox must contain valid west,south,east,north WGS84 coordinates." }, { status: 400 });
       }
       if (coordinates[0] <= coordinates[2]) {
         values.push(...coordinates);
