@@ -64,7 +64,7 @@ function mapSource(row: Record<string, unknown>): DataSource {
 
 function mapEvent(row: Record<string, unknown>): RoadEvent {
   const rawStatus = String(row.status ?? "UNKNOWN").toUpperCase();
-  const status = rawStatus === "ACTIVE" ? "active" : rawStatus === "CLEARED" ? "cleared" : "unknown";
+  const status = rawStatus === "ACTIVE" ? "active" : rawStatus === "CLEARED" ? "cleared" : rawStatus === "PLANNED" ? "planned" : "unknown";
   const category = String(row.category ?? "UNKNOWN").toUpperCase() as RoadEvent["category"];
   return {
     id: String(row.id),
@@ -90,7 +90,7 @@ function mapEvent(row: Record<string, unknown>): RoadEvent {
     rawRecordId: typeof row.rawRecordId === "string" ? row.rawRecordId : undefined,
     parserVersion: typeof row.parserVersion === "string" ? row.parserVersion : undefined,
     provenance: row.provenance && typeof row.provenance === "object" ? row.provenance as Record<string, unknown> : undefined,
-    confidence: typeof row.confidence === "number" ? row.confidence : undefined,
+    confidence: typeof row.confidence === "number" ? row.confidence : typeof row.confidence === "string" && Number.isFinite(Number(row.confidence)) ? Number(row.confidence) : undefined,
     isDemo: false
   };
 }
