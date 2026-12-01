@@ -35,7 +35,7 @@ npm run dev
 A successful health response confirms connectivity and the PostGIS extension. It does not mean that any external data connector is running.
 
 ## Data model boundaries
-- `raw_records` stores immutable source payloads, keyed by source and content hash.
+- `raw_records` stores original payloads as text, JSON or binary, with content type and hash. Repeated captures remain independently auditable.
 - `road_events` stores normalized events and references their raw record.
 - `road_observations` stores measurements independently from events.
 - `road_segments` stores source-linked road geometry.
