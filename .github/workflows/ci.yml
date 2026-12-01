@@ -25,12 +25,14 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Bootstrap and commit npm lockfile
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: github.event_name == 'pull_request'
         run: |
           npm install --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
           git config user.name "github-actions[bot]"
