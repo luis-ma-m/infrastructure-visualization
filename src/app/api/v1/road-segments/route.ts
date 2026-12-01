@@ -14,17 +14,25 @@ export async function GET(request: NextRequest) {
     coordinates.length !== 4 || coordinates.some((value) => !Number.isFinite(value)) ||
     coordinates[0] < -180 || coordinates[0] > 180 || coordinates[2] < -180 || coordinates[2] > 180 ||
     coordinates[1] < -90 || coordinates[1] > 90 || coordinates[3] < -90 || coordinates[3] > 90 ||
-    coordinates[0] >= coordinates[2] || coordinates[1] >= coordinates[3]
+    coordinates[1] >= coordinates[3]
   ) return NextResponse.json({ error: "bbox must be west,south,east,north in WGS84; antimeridian-crossing boxes are not supported." }, { status: 400 });
 
   const limit = Number(params.get("limit") ?? 3000);
   if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return NextResponse.json({ error: "limit must be an integer between 1 and 10000." }, { status: 400 });
 
   const values: unknown[] = [...coordinates];
-  const where = [
-    "geometry && ST_MakeEnvelope($1, $2, $3, $4, 4326)",
-    "ST_Intersects(geometry, ST_MakeEnvelope($1, $2, $3, $4, 4326))"
-  ];
+  let where: string[];
+  if (coordinates[0] <= coordinates[2]) {
+    where = [
+      "geometry && ST_MakeEnvelope($1, $2, $3, $4, 4326)",
+      "ST_Intersects(geometry, ST_MakeEnvelope($1, $2, $3, $4, 4326))"
+    ];
+  } else {
+    values.splice(0, values.length, coordinates[0], coordinates[1], 180, coordinates[3], -180, coordinates[1], coordinates[2], coordinates[3]);
+    where = [
+      "((geometry && ST_MakeEnvelope($1, $2, $3, $4, 4326) AND ST_Intersects(geometry, ST_MakeEnvelope($1, $2, $3, $4, 4326))) OR (geometry && ST_MakeEnvelope($5, $6, $7, $8, 4326) AND ST_Intersects(geometry, ST_MakeEnvelope($5, $6, $7, $8, 4326))))"
+    ];
+  }
   const country = params.get("country")?.toUpperCase();
   if (country) {
     if (!/^[A-Z]{2}$/.test(country)) return NextResponse.json({ error: "country must be a two-letter ISO country code." }, { status: 400 });
@@ -43,7 +51,7 @@ export async function GET(request: NextRequest) {
       SELECT id, source_id AS "sourceId", external_id AS "externalId", country_code AS "countryCode",
         road_name AS "roadName", road_reference AS "roadReference", road_class AS "roadClass",
         surface_type AS "surfaceType", length_meters AS "lengthMeters",
-        ST_AsGeoJSON(ST_Intersection(geometry, ST_MakeEnvelope($1, $2, $3, $4, 4326)))::json AS geometry
+        ST_AsGeoJSON(geometry)::json AS geometry
       FROM road_segments
       WHERE ${where.join(" AND ")}
       ORDER BY road_class NULLS LAST, road_name NULLS LAST
