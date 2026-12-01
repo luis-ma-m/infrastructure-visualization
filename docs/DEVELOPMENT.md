@@ -24,7 +24,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/0001_initial_sche
 
 Install dependencies and start the application:
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
