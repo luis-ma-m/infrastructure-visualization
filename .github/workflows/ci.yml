@@ -43,7 +43,7 @@ jobs:
           await client.connect();
           try {
             const migrationFiles = (await readdir("database/migrations"))
-              .filter((file) => /^\\d+_.*\\.sql$/.test(file))
+              .filter((file) => /^\d+_.*\.sql$/.test(file))
               .sort();
             if (migrationFiles.length === 0) throw new Error("No database migrations found");
             for (const file of migrationFiles) {
