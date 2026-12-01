@@ -23,7 +23,7 @@ export interface RoadEvent {
   title: string;
   description: string;
   severity?: string;
-  status: "active" | "cleared" | "unknown";
+  status: "active" | "cleared" | "planned" | "unknown";
   latitude?: number | null;
   longitude?: number | null;
   roadName?: string;
