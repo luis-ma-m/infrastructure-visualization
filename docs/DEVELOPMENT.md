@@ -1,7 +1,7 @@
 # Local development
 
 ## Requirements
-- Node.js 20.9 or newer (use the current supported LTS for deployment).
+- Node.js 22 (LTS).
 - Docker with Docker Compose.
 - PostgreSQL client tools (`psql`) for applying migrations.
 
@@ -22,7 +22,7 @@ Apply the initial schema:
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/0001_initial_schema.sql
 ```
 
-Start the application:
+Install dependencies and start the application:
 ```bash
 npm install
 npm run dev
@@ -35,7 +35,9 @@ npm run dev
 A successful health response confirms connectivity and the PostGIS extension. It does not mean that any external data connector is running.
 
 ## Data model boundaries
-- `raw_records` stores each original payload as exactly one of text, JSON or binary, with content type, hash and retrieval metadata. Repeated captures remain independently auditable; the hash is indexed but is not unique, so repeated identical captures are retained.
+- `raw_records.payload_bytes` is the mandatory canonical capture and stores the exact bytes received from the provider, regardless of media type. Compute `content_hash` from these exact bytes. `payload_text` and `payload_json` are optional parsed projections for querying; JSONB is not byte-faithful and must never be treated as the original capture.
+- Raw payload bytes, parsed projections and source provenance cannot be updated or deleted through ordinary SQL operations. If a legal retention/deletion requirement arises, implement a separately authorised, audited retention procedure rather than weakening the normal ingestion path.
+- Repeated captures remain independently auditable; the hash is indexed but is not unique, so identical captures are retained.
 - `road_event_history` stores append-only normalized snapshots keyed by event and raw capture. Ingestion code must write a snapshot for each accepted source update; the current `road_events` row is only the latest normalized state.
 - `road_events` stores normalized events and references their raw record. Provider observation timestamps are nullable; ingestion time is tracked separately and must not be substituted as if it were the source observation time.
 - `road_observations` stores measurements independently from events.
