@@ -43,8 +43,8 @@ export async function GET(request: NextRequest) {
         where.push(`e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})`);
       } else {
         values.push(coordinates[0], coordinates[1], 180, coordinates[3], -180, coordinates[1], coordinates[2], coordinates[3]);
-        const westBox = `ST_MakeEnvelope(${values.length - 7}, ${values.length - 6}, ${values.length - 5}, ${values.length - 4}, 4326)`;
-        const eastBox = `ST_MakeEnvelope(${values.length - 3}, ${values.length - 2}, ${values.length - 1}, ${values.length}, 4326)`;
+        const westBox = `ST_MakeEnvelope($${values.length - 7}, $${values.length - 6}, $${values.length - 5}, $${values.length - 4}, 4326)`;
+        const eastBox = `ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`;
         where.push(`((e.geometry && ${westBox} AND ST_Intersects(e.geometry, ${westBox})) OR (e.geometry && ${eastBox} AND ST_Intersects(e.geometry, ${eastBox})))`);
       }
     }
