@@ -37,6 +37,25 @@ CREATE INDEX IF NOT EXISTS raw_records_source_fetched_idx ON raw_records(source_
 CREATE INDEX IF NOT EXISTS raw_records_source_hash_idx ON raw_records(source_id, content_hash);
 CREATE INDEX IF NOT EXISTS raw_records_pending_idx ON raw_records(processing_status) WHERE processing_status = 'PENDING';
 
+-- Processing metadata may change, but a captured source payload must not be rewritten.
+CREATE OR REPLACE FUNCTION protect_raw_record_payload() RETURNS trigger AS $
+BEGIN
+ IF ROW(OLD.source_id, OLD.external_id, OLD.fetched_at, OLD.source_updated_at,
+        OLD.content_hash, OLD.content_type, OLD.payload_text, OLD.payload_json, OLD.payload_bytes)
+    IS DISTINCT FROM
+    ROW(NEW.source_id, NEW.external_id, NEW.fetched_at, NEW.source_updated_at,
+        NEW.content_hash, NEW.content_type, NEW.payload_text, NEW.payload_json, NEW.payload_bytes) THEN
+   RAISE EXCEPTION 'Original raw record content and provenance are immutable';
+ END IF;
+ RETURN NEW;
+END;
+$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS raw_records_payload_immutable ON raw_records;
+CREATE TRIGGER raw_records_payload_immutable
+ BEFORE UPDATE ON raw_records
+ FOR EACH ROW EXECUTE FUNCTION protect_raw_record_payload();
+
 CREATE TABLE IF NOT EXISTS road_segments (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text NOT NULL REFERENCES data_sources(id),
  external_id text, country_code char(2) NOT NULL, road_name text, road_reference text,
@@ -71,7 +90,7 @@ CREATE INDEX IF NOT EXISTS road_events_segment_idx ON road_events(road_segment_i
 -- without treating the current road_events row as the complete history.
 CREATE TABLE IF NOT EXISTS road_event_history (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- road_event_id uuid NOT NULL REFERENCES road_events(id) ON DELETE CASCADE,
+ road_event_id uuid NOT NULL REFERENCES road_events(id) ON DELETE RESTRICT,
  raw_record_id uuid NOT NULL REFERENCES raw_records(id),
  recorded_at timestamptz NOT NULL DEFAULT now(),
  parser_version text NOT NULL,
@@ -80,6 +99,18 @@ CREATE TABLE IF NOT EXISTS road_event_history (
 );
 CREATE INDEX IF NOT EXISTS road_event_history_event_recorded_idx
  ON road_event_history(road_event_id, recorded_at DESC);
+
+-- Normalized snapshots are append-only; corrections create a new source capture/version.
+CREATE OR REPLACE FUNCTION reject_road_event_history_mutation() RETURNS trigger AS $
+BEGIN
+ RAISE EXCEPTION 'Road event history is append-only';
+END;
+$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS road_event_history_immutable ON road_event_history;
+CREATE TRIGGER road_event_history_immutable
+ BEFORE UPDATE OR DELETE ON road_event_history
+ FOR EACH ROW EXECUTE FUNCTION reject_road_event_history_mutation();
 
 CREATE TABLE IF NOT EXISTS road_observations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_id text NOT NULL REFERENCES data_sources(id),
