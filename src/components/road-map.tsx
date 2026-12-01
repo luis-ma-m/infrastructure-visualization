@@ -57,7 +57,7 @@ export function RoadMap({ events, roadSegments, selectedId, onSelect, onViewport
         id: "road-segments-line",
         type: "line",
         source: "road-segments",
-        layout: { visibility: showRoads ? "visible" : "none" },
+        layout: { visibility: "visible" },
         paint: {
           "line-color": "#5b8db5",
           "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.5, 10, 2],
