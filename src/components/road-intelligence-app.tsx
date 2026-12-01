@@ -1,18 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Activity, AlertTriangle, BarChart3, CheckCircle2, ChevronDown, CircleDot,
   Clock3, CloudRain, Database, Filter, Layers3, LocateFixed, Map as MapIcon,
   Menu, RadioTower, Search, Settings2, ShieldAlert, Signal, X
 } from "lucide-react";
-import { demoEvents, sources } from "@/lib/demo-data";
+import { demoEvents, sources as demoSources } from "@/lib/demo-data";
+import type { DataSource, RoadEvent, RoadSegmentFeatureCollection, SourceKind, SourceStatus } from "@/lib/types";
 
 const RoadMap = dynamic(() => import("./road-map").then((m) => m.RoadMap), {
   ssr: false,
   loading: () => <div className="map-loading">Initialising global map…</div>
 });
+
+const emptyRoadSegments: RoadSegmentFeatureCollection = { type: "FeatureCollection", features: [] };
 
 const categoryLabels: Record<string, string> = {
   ACCIDENT: "Accidents", ROADWORK: "Roadworks", ROAD_CLOSURE: "Closures",
@@ -28,6 +31,70 @@ const navItems = [
   { id: "settings", label: "Settings", icon: Settings2 }
 ] as const;
 
+type DataMode = "loading" | "database" | "demo";
+
+function mapSource(row: Record<string, unknown>): DataSource {
+  const accessKind = String(row.accessKind ?? "EXPERIMENTAL");
+  const kindMap: Record<string, SourceKind> = {
+    OPEN_DATA: "Open data", FREE_API: "Free API", COMMERCIAL_API: "Commercial API",
+    RESTRICTED_ACCESS: "Restricted access", EXPERIMENTAL: "Experimental"
+  };
+  const integrationStatus = String(row.status ?? "PLANNED");
+  const statusMap: Record<string, SourceStatus> = {
+    ACTIVE: "connected", DEGRADED: "degraded", RESTRICTED: "restricted",
+    EXPERIMENTAL: "experimental", PLANNED: "planned", DISABLED: "planned"
+  };
+  const categories = Array.isArray(row.categories) ? row.categories.map(String) : [];
+  const coverage = typeof row.coverage === "string" && row.coverage ? row.coverage : "Coverage not specified";
+  const format = typeof row.format === "string" ? row.format : "Format not specified";
+  const license = typeof row.license === "string" ? row.license : "License not reviewed";
+  return {
+    id: String(row.id),
+    name: String(row.name ?? row.id),
+    provider: String(row.provider ?? "Unknown provider"),
+    coverage,
+    kind: kindMap[accessKind] ?? "Experimental",
+    categories,
+    status: statusMap[integrationStatus] ?? "planned",
+    lastUpdated: typeof row.lastSuccessAt === "string" ? row.lastSuccessAt : undefined,
+    lastError: typeof row.lastError === "string" ? row.lastError : null,
+    description: `${format} · ${license}`
+  };
+}
+
+function mapEvent(row: Record<string, unknown>): RoadEvent {
+  const rawStatus = String(row.status ?? "UNKNOWN").toUpperCase();
+  const status = rawStatus === "ACTIVE" ? "active" : rawStatus === "CLEARED" ? "cleared" : "unknown";
+  const category = String(row.category ?? "UNKNOWN").toUpperCase() as RoadEvent["category"];
+  return {
+    id: String(row.id),
+    sourceId: String(row.sourceId),
+    sourceName: typeof row.sourceName === "string" ? row.sourceName : undefined,
+    provider: typeof row.provider === "string" ? row.provider : undefined,
+    externalId: typeof row.externalId === "string" ? row.externalId : undefined,
+    category,
+    title: typeof row.title === "string" && row.title ? row.title : categoryLabels[category] ?? category,
+    description: typeof row.description === "string" ? row.description : "",
+    severity: typeof row.severity === "string" ? row.severity : undefined,
+    status,
+    latitude: typeof row.latitude === "number" ? row.latitude : null,
+    longitude: typeof row.longitude === "number" ? row.longitude : null,
+    roadName: typeof row.roadName === "string" ? row.roadName : undefined,
+    countryCode: typeof row.countryCode === "string" ? row.countryCode : undefined,
+    occurredAt: typeof row.occurredAt === "string" ? row.occurredAt : null,
+    publishedAt: typeof row.publishedAt === "string" ? row.publishedAt : null,
+    sourceUpdatedAt: typeof row.sourceUpdatedAt === "string" ? row.sourceUpdatedAt : null,
+    observedAt: typeof row.observedAt === "string" ? row.observedAt : null,
+    expectedEndAt: typeof row.expectedEndAt === "string" ? row.expectedEndAt : null,
+    ingestedAt: typeof row.ingestedAt === "string" ? row.ingestedAt : undefined,
+    rawRecordId: typeof row.rawRecordId === "string" ? row.rawRecordId : undefined,
+    parserVersion: typeof row.parserVersion === "string" ? row.parserVersion : undefined,
+    provenance: row.provenance && typeof row.provenance === "object" ? row.provenance as Record<string, unknown> : undefined,
+    confidence: typeof row.confidence === "number" ? row.confidence : undefined,
+    isDemo: false
+  };
+}
+
 export function RoadIntelligenceApp() {
   const [activeNav, setActiveNav] = useState<(typeof navItems)[number]["id"]>("map");
   const [selected, setSelected] = useState<string | null>(null);
@@ -37,15 +104,72 @@ export function RoadIntelligenceApp() {
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showRoads, setShowRoads] = useState(true);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [dataMode, setDataMode] = useState<DataMode>("loading");
+  const [liveEvents, setLiveEvents] = useState<RoadEvent[] | null>(null);
+  const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>(demoSources);
+  const [roadSegments, setRoadSegments] = useState<RoadSegmentFeatureCollection>(emptyRoadSegments);
+  const [roadsTruncated, setRoadsTruncated] = useState(false);
+  const requestRef = useRef<AbortController | null>(null);
 
-  const filteredEvents = useMemo(() => demoEvents.filter((event) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/v1/sources", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Source registry unavailable");
+        return response.json();
+      })
+      .then((payload: { data?: Record<string, unknown>[] }) => {
+        setSourceRegistry((payload.data ?? []).map(mapSource));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSourceRegistry(demoSources);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const handleViewportChange = useCallback(async (bbox: string) => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const params = new URLSearchParams({ bbox, limit: "500" });
+    const roadParams = new URLSearchParams({ bbox, limit: "3000" });
+    try {
+      const [eventsResponse, roadsResponse] = await Promise.all([
+        fetch(`/api/v1/events?${params}`, { signal: controller.signal, cache: "no-store" }),
+        fetch(`/api/v1/road-segments?${roadParams}`, { signal: controller.signal, cache: "no-store" })
+      ]);
+      if (!eventsResponse.ok || !roadsResponse.ok) throw new Error("Geospatial API unavailable");
+      const [eventsPayload, roadsPayload] = await Promise.all([eventsResponse.json(), roadsResponse.json()]);
+      if (controller.signal.aborted) return;
+      setLiveEvents((eventsPayload.data ?? []).map(mapEvent));
+      setRoadSegments(roadsPayload);
+      setRoadsTruncated(Boolean(roadsPayload.truncated));
+      setDataMode("database");
+    } catch {
+      if (controller.signal.aborted) return;
+      setLiveEvents(null);
+      setRoadSegments(emptyRoadSegments);
+      setRoadsTruncated(false);
+      setDataMode("demo");
+    }
+  }, []);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  const displayEvents = liveEvents ?? (dataMode === "demo" ? demoEvents : []);
+  const filteredEvents = useMemo(() => displayEvents.filter((event) => {
     const matchesCategory = category === "ALL" || event.category === category;
     const matchesSource = sourceFilter === "ALL" || event.sourceId === sourceFilter;
-    const matchesQuery = `${event.title} ${event.roadName ?? ""}`.toLowerCase().includes(query.toLowerCase());
+    const matchesQuery = `${event.title} ${event.roadName ?? ""} ${event.description}`.toLowerCase().includes(query.toLowerCase());
     return matchesCategory && matchesSource && matchesQuery;
-  }), [category, sourceFilter, query]);
+  }), [displayEvents, category, sourceFilter, query]);
 
-  const selectedEvent = demoEvents.find((event) => event.id === selected) ?? null;
+  const selectedEvent = filteredEvents.find((event) => event.id === selected) ?? null;
+  const connectedSources = sourceRegistry.filter((source) => source.status === "connected").length;
+  const latestEventAt = liveEvents?.reduce<string | null>((latest, event) => {
+    const candidate = event.sourceUpdatedAt ?? event.observedAt ?? event.publishedAt;
+    return candidate && (!latest || candidate > latest) ? candidate : latest;
+  }, null) ?? null;
 
   return (
     <main className="app-shell">
@@ -54,8 +178,8 @@ export function RoadIntelligenceApp() {
           <div className="brand-mark"><Activity size={19} /></div>
           <div><strong>ROAD<span>INTEL</span></strong><small>INFRASTRUCTURE OBSERVATORY</small></div>
         </div>
-        <div className="topbar-center"><span className="live-dot" /> PLATFORM PREVIEW <span className="topbar-separator">/</span> GLOBAL WORKSPACE</div>
-        <div className="topbar-actions"><span className="environment-tag">DEMO DATA</span><button className="icon-button mobile-only" aria-label="Toggle navigation" onClick={() => setMobileMenu(!mobileMenu)}><Menu size={18}/></button><div className="avatar">RI</div></div>
+        <div className="topbar-center"><span className="live-dot" /> ROAD INTELLIGENCE <span className="topbar-separator">/</span> GLOBAL WORKSPACE</div>
+        <div className="topbar-actions"><span className="environment-tag">{dataMode === "database" ? "DATABASE CONNECTED" : dataMode === "loading" ? "CONNECTING" : "DEMO FALLBACK"}</span><button className="icon-button mobile-only" aria-label="Toggle navigation" onClick={() => setMobileMenu(!mobileMenu)}><Menu size={18}/></button><div className="avatar">RI</div></div>
       </header>
 
       <div className="workspace">
@@ -63,7 +187,7 @@ export function RoadIntelligenceApp() {
           <div className="workspace-label">WORKSPACE</div>
           <div className="workspace-select"><div className="workspace-symbol">G</div><div><strong>Global network</strong><small>All territories</small></div><ChevronDown size={15}/></div>
           <div className="nav-label">OBSERVATORY</div>
-          <nav>{navItems.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {setActiveNav(id); setMobileMenu(false);}} className={activeNav === id ? "nav-item active" : "nav-item"}><Icon size={17}/>{label}{id === "sources" && <span className="nav-count">05</span>}</button>)}</nav>
+          <nav>{navItems.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {setActiveNav(id); setMobileMenu(false);}} className={activeNav === id ? "nav-item active" : "nav-item"}><Icon size={17}/>{label}{id === "sources" && <span className="nav-count">{String(sourceRegistry.length).padStart(2,"0")}</span>}</button>)}</nav>
 
           <div className="sidebar-divider"/>
           {activeNav === "map" && <>
@@ -73,32 +197,32 @@ export function RoadIntelligenceApp() {
             <label className="field-label" htmlFor="category-filter">Category</label>
             <select id="category-filter" value={category} onChange={(e) => setCategory(e.target.value)}><option value="ALL">All categories</option>{Object.entries(categoryLabels).map(([key,value]) => <option value={key} key={key}>{value}</option>)}</select>
             <label className="field-label" htmlFor="source-filter">Data source</label>
-            <select id="source-filter" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}><option value="ALL">All sources</option>{sources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}</select>
+            <select id="source-filter" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}><option value="ALL">All sources</option>{sourceRegistry.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}</select>
             <div className="filter-heading layers-heading"><span>MAP LAYERS</span><Layers3 size={14}/></div>
-            <button className={`layer-toggle ${showRoads ? "layer-on" : ""}`} onClick={() => setShowRoads(!showRoads)}><span className="layer-swatch road-swatch"/><span>Road network</span><span className="toggle"><i/></span></button>
+            <button className={`layer-toggle ${showRoads ? "layer-on" : ""}`} onClick={() => setShowRoads(!showRoads)}><span className="layer-swatch road-swatch"/><span>Imported road segments</span><span className="toggle"><i/></span></button>
             <button className={`layer-toggle ${showHeatmap ? "layer-on" : ""}`} onClick={() => setShowHeatmap(!showHeatmap)}><span className="layer-swatch heat-swatch"/><span>Event density</span><span className="toggle"><i/></span></button>
-            <div className="coverage-note"><ShieldAlert size={15}/><span>Coverage is not yet connected. Preview markers are illustrative, not live traffic data.</span></div>
+            <div className="coverage-note"><ShieldAlert size={15}/><span>{dataMode === "demo" ? "Database unavailable. Preview markers are illustrative and are not live traffic data." : dataMode === "loading" ? "Connecting to the persistent geospatial API…" : "Source coverage is not yet computed. An empty area does not imply an absence of road problems."}</span></div>
           </>}
           {activeNav !== "map" && <div className="section-placeholder"><Activity size={20}/><strong>{navItems.find(n => n.id === activeNav)?.label}</strong><span>This section is part of the MVP foundation and is being built next.</span></div>}
           <div className="sidebar-bottom"><div className="user-row"><div className="avatar user-avatar">LM</div><div><strong>Platform admin</strong><small>Workspace owner</small></div><ChevronDown size={14}/></div><small>ROAD INTELLIGENCE · v0.1.0</small></div>
         </aside>
 
         <section className="main-panel">
-          <div className="page-heading"><div><div className="eyebrow">GEOSPATIAL INTELLIGENCE <span>•</span> WORLDWIDE</div><h1>{activeNav === "map" ? "Road network observatory" : navItems.find(n => n.id === activeNav)?.label}</h1><p>Explore road events, infrastructure context and data coverage across territories.</p></div><div className="heading-actions"><button className="secondary-button"><Clock3 size={15}/> Last 24 hours <ChevronDown size={13}/></button><button className="primary-button"><RadioTower size={15}/> Sources status</button></div></div>
+          <div className="page-heading"><div><div className="eyebrow">GEOSPATIAL INTELLIGENCE <span>•</span> WORLDWIDE</div><h1>{activeNav === "map" ? "Road network observatory" : navItems.find(n => n.id === activeNav)?.label}</h1><p>Explore road events, infrastructure context and data coverage across territories.</p></div><div className="heading-actions"><button className="secondary-button"><Clock3 size={15}/> Current extent <ChevronDown size={13}/></button><button className="primary-button"><RadioTower size={15}/> {connectedSources} connected sources</button></div></div>
 
           <div className="metric-grid">
-            <Metric icon={<CircleDot size={16}/>} label="EVENTS IN VIEW" value={String(filteredEvents.length).padStart(2,"0")} delta="Illustrative sample" tone="blue"/>
-            <Metric icon={<AlertTriangle size={16}/>} label="ACTIVE EVENTS" value={String(filteredEvents.filter(e=>e.status==="active").length).padStart(2,"0")} delta="Demo records only" tone="amber"/>
-            <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value="05" delta="0 connected · 5 planned" tone="cyan"/>
-            <Metric icon={<Signal size={16}/>} label="DATA FRESHNESS" value="—" delta="No live ingestion yet" tone="neutral"/>
+            <Metric icon={<CircleDot size={16}/>} label="EVENTS IN VIEW" value={String(filteredEvents.length).padStart(2,"0")} delta={dataMode === "database" ? "Persisted records" : dataMode === "demo" ? "Illustrative sample" : "Waiting for database"} tone="blue"/>
+            <Metric icon={<AlertTriangle size={16}/>} label="ACTIVE EVENTS" value={String(filteredEvents.filter(e=>e.status==="active").length).padStart(2,"0")} delta={dataMode === "database" ? "Current database state" : "Not operational data"} tone="amber"/>
+            <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value={String(sourceRegistry.length).padStart(2,"0")} delta={`${connectedSources} connected · ${sourceRegistry.length - connectedSources} not active`} tone="cyan"/>
+            <Metric icon={<Signal size={16}/>} label="LATEST SOURCE EVENT" value={latestEventAt ? new Date(latestEventAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "—"} delta={latestEventAt ? new Date(latestEventAt).toLocaleDateString() : "No verified timestamp"} tone="neutral"/>
           </div>
 
           {activeNav === "map" ? <div className="map-card">
-            <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">PREVIEW</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span></div></div>
-            <div className="map-content"><RoadMap events={filteredEvents} selectedId={selected} onSelect={setSelected} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Illustrative preview data · not a verified observation</div></div>}</div>
-            <div className="map-footer"><span><LocateFixed size={14}/> Global extent · preview centered on Southern Europe</span><span>{filteredEvents.length} illustrative records <span className="footer-divider">·</span> 0 live records</span></div>
-          </div> : <SectionPanel activeNav={activeNav}/>}
-          <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT CONNECTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
+            <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">{dataMode === "database" ? "DATABASE" : dataMode === "demo" ? "DEMO PREVIEW" : "CONNECTING"}</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span></div></div>
+            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} selectedId={selected} onSelect={setSelected} onViewportChange={handleViewportChange} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description || "No description supplied by the source."}</p><div className="detail-row"><span>Source</span><strong>{selectedEvent.sourceName ?? sourceRegistry.find(s=>s.id===selectedEvent.sourceId)?.name ?? selectedEvent.sourceId}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-row"><span>Observed</span><strong>{selectedEvent.observedAt ? new Date(selectedEvent.observedAt).toLocaleString() : "Not supplied"}</strong></div>{selectedEvent.isDemo ? <div className="detail-demo">Illustrative preview data · not a verified observation</div> : <div className="detail-demo">Raw record: {selectedEvent.rawRecordId ?? "Reference unavailable"} · Parser: {selectedEvent.parserVersion ?? "Not supplied"}</div>}</div>}</div>
+            <div className="map-footer"><span><LocateFixed size={14}/> Global extent · live viewport queries</span><span>{filteredEvents.length} {dataMode === "database" ? "persisted records" : "illustrative records"} <span className="footer-divider">·</span> {roadSegments.features.length} road segments{roadsTruncated ? " · segment result capped" : ""}</span></div>
+          </div> : <SectionPanel activeNav={activeNav} sources={sourceRegistry}/>}
+          <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT COMPUTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
         </section>
       </div>
     </main>
@@ -109,8 +233,8 @@ function Metric({icon,label,value,delta,tone}: {icon: React.ReactNode;label:stri
   return <div className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-delta">{delta}</div></div>;
 }
 
-function SectionPanel({activeNav}: {activeNav:string}) {
-  if (activeNav === "sources") return <div className="section-card"><div className="section-card-heading"><div><div className="eyebrow">CONNECTOR REGISTRY</div><h2>Data sources</h2><p>Provider metadata and integration readiness.</p></div><span className="status-pill">0 CONNECTED</span></div><div className="source-list">{sources.map(source=><div className="source-row" key={source.id}><div className="source-icon"><Database size={17}/></div><div className="source-main"><strong>{source.name}</strong><span>{source.provider} · {source.coverage}</span><small>{source.description}</small></div><div className="source-meta"><span>{source.kind}</span><b className={`source-status ${source.status}`}>{source.status}</b></div></div>)}</div></div>;
+function SectionPanel({activeNav, sources}: {activeNav:string; sources:DataSource[]}) {
+  if (activeNav === "sources") return <div className="section-card"><div className="section-card-heading"><div><div className="eyebrow">CONNECTOR REGISTRY</div><h2>Data sources</h2><p>Provider metadata and integration readiness.</p></div><span className="status-pill">{sources.filter(source=>source.status==="connected").length} CONNECTED</span></div><div className="source-list">{sources.map(source=><div className="source-row" key={source.id}><div className="source-icon"><Database size={17}/></div><div className="source-main"><strong>{source.name}</strong><span>{source.provider} · {source.coverage}</span><small>{source.description}{source.lastError ? ` · Last error: ${source.lastError}` : ""}</small></div><div className="source-meta"><span>{source.kind}</span><b className={`source-status ${source.status}`}>{source.status}</b></div></div>)}</div></div>;
   if (activeNav === "analytics") return <div className="section-card empty-analytics"><BarChart3 size={28}/><h2>Analytics workspace</h2><p>Aggregated metrics will become available once real source data is ingested and coverage quality can be measured. No synthetic KPI is presented as an operational result.</p><div className="analytics-chips"><span>Event density</span><span>Recurrence index</span><span>Historical trend</span><span>Source coverage</span></div></div>;
   return <div className="section-card empty-analytics"><Settings2 size={28}/><h2>Platform settings</h2><p>Connector credentials, schedules and storage configuration will be managed here. Secrets must be supplied through environment variables, never committed to the repository.</p></div>;
 }
