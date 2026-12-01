@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS raw_records (
  -- Canonical capture: exact bytes received from the provider, for every media type.
  -- Text/JSON columns are optional parsed projections and never replace the raw bytes.
  payload_bytes bytea NOT NULL, payload_text text, payload_json jsonb,
+ CHECK (content_hash = encode(digest(payload_bytes, 'sha256'), 'hex')),
  processing_status text NOT NULL DEFAULT 'PENDING' CHECK (processing_status IN ('PENDING','PROCESSED','FAILED','IGNORED')),
  processing_error text, parser_version text
 );
