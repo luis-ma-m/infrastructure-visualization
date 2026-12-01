@@ -33,13 +33,20 @@ export async function GET(request: NextRequest) {
         coordinates[2] < -180 || coordinates[2] > 180 ||
         coordinates[1] < -90 || coordinates[1] > 90 ||
         coordinates[3] < -90 || coordinates[3] > 90 ||
-        coordinates[0] >= coordinates[2] || coordinates[1] >= coordinates[3]
+        coordinates[1] >= coordinates[3]
       ) {
         return NextResponse.json({ error: "bbox must be west,south,east,north in WGS84; antimeridian-crossing boxes are not supported." }, { status: 400 });
       }
-      values.push(...coordinates);
-      where.push(`e.geometry && ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`);
-      where.push(`ST_Intersects(e.geometry, ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326))`);
+      if (coordinates[0] <= coordinates[2]) {
+        values.push(...coordinates);
+        const box = `ST_MakeEnvelope(${values.length - 3}, ${values.length - 2}, ${values.length - 1}, ${values.length}, 4326)`;
+        where.push(`e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})`);
+      } else {
+        values.push(coordinates[0], coordinates[1], 180, coordinates[3], -180, coordinates[1], coordinates[2], coordinates[3]);
+        const westBox = `ST_MakeEnvelope(${values.length - 7}, ${values.length - 6}, ${values.length - 5}, ${values.length - 4}, 4326)`;
+        const eastBox = `ST_MakeEnvelope(${values.length - 3}, ${values.length - 2}, ${values.length - 1}, ${values.length}, 4326)`;
+        where.push(`((e.geometry && ${westBox} AND ST_Intersects(e.geometry, ${westBox})) OR (e.geometry && ${eastBox} AND ST_Intersects(e.geometry, ${eastBox})))`);
+      }
     }
 
     const sourceId = params.get("sourceId");
@@ -96,6 +103,7 @@ export async function GET(request: NextRequest) {
           e.occurred_at AS "occurredAt", e.published_at AS "publishedAt",
           e.source_updated_at AS "sourceUpdatedAt", e.observed_at AS "observedAt",
           e.expected_end_at AS "expectedEndAt", e.confidence, e.parser_version AS "parserVersion",
+          COALESCE(rs.road_name, e.provenance->>'roadName') AS "roadName",
           e.raw_record_id AS "rawRecordId", e.provenance,
           ST_X(ST_PointOnSurface(e.geometry)) AS longitude,
           ST_Y(ST_PointOnSurface(e.geometry)) AS latitude,
@@ -103,6 +111,7 @@ export async function GET(request: NextRequest) {
           e.created_at AS "ingestedAt"
         FROM road_events e
         JOIN data_sources s ON s.id = e.source_id
+        LEFT JOIN road_segments rs ON rs.id = e.road_segment_id
         ${clause}
         ORDER BY COALESCE(e.source_updated_at, e.observed_at, e.published_at, e.created_at) DESC, e.id
         LIMIT $${values.length + 1} OFFSET $${values.length + 2}
