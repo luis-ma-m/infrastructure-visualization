@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       values.push(parts[0], parts[1], parts[2], parts[3]);
       where = "WHERE ST_Intersects(geometry, ST_MakeEnvelope($1,$2,$3,$4,4326))";
     }
-    values.push(limit);
+    values.push(limit + 1);
     const result = await getPool().query(
       `SELECT external_id AS "externalId", road_name AS "roadName",
         kilometer_point AS "kilometerPoint", direction, latitude, longitude,
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
        LIMIT $${values.length}`,
       values
     );
-    return NextResponse.json({ data: result.rows, count: result.rowCount, limit, truncated: result.rowCount === limit });
+    return NextResponse.json({ data: result.rows.slice(0, limit), count: Math.min(result.rowCount ?? 0, limit), limit, truncated: result.rowCount > limit });
   } catch {
     return NextResponse.json({ error: "Camera catalogue is unavailable. Check DGT camera ingestion and database connectivity." }, { status: 503 });
   }
