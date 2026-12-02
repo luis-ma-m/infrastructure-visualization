@@ -62,6 +62,10 @@ jobs:
                   WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
                 to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
                 to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,
+                to_regclass('public.source_process_schedules') IS NOT NULL AS has_process_schedules,
+                to_regclass('public.source_process_jobs') IS NOT NULL AS has_process_jobs,
+                to_regclass('public.source_process_leases') IS NOT NULL AS has_process_leases,
+                (SELECT count(*)::int FROM source_process_schedules WHERE enabled = true) AS enabled_process_schedules,
                 to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
                 EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
                 (SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_enabled,
@@ -73,7 +77,9 @@ jobs:
             const checks = result.rows[0];
             if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
                 !checks.raw_bytes_required || !checks.raw_delete_protected || !checks.versioned_history_key ||
-                !checks.has_traffic_cameras || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
+                !checks.has_traffic_cameras || !checks.has_process_schedules || !checks.has_process_jobs ||
+                !checks.has_process_leases || checks.enabled_process_schedules !== 0 ||
+                !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
                 checks.etraffic_enabled !== false || checks.cameras_enabled !== false ||
                 checks.cameras_redistribution !== null ||
                 checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
@@ -161,12 +167,45 @@ jobs:
             );
             const cameraGeometry = await client.query("SELECT ST_SRID(geometry) AS srid FROM traffic_cameras WHERE external_id = '2'");
             if (cameraGeometry.rows[0]?.srid !== 4326) throw new Error("Camera geometry is not stored in SRID 4326");
-            console.log("PostGIS migration, raw integrity, parser history and camera schema verified:", checks.postgis_version);
+            // Concurrent workers must not acquire the same source/process lease.
+            const lockJob = await client.query(
+              "INSERT INTO source_process_jobs (source_id, process_type, idempotency_key) VALUES ('osm', 'CAPTURE', 'ci-atomic-lease-test') RETURNING id"
+            );
+            const leaseA = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            const leaseB = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await Promise.all([leaseA.connect(), leaseB.connect()]);
+            try {
+              const acquire = (leaseClient, owner) => leaseClient.query(
+                `INSERT INTO source_process_leases (source_id, process_type, locked_by, locked_until, heartbeat_at, job_id)
+                 VALUES ('osm', 'CAPTURE', $1, now() + interval '60 seconds', now(), $2)
+                 ON CONFLICT (source_id, process_type) DO UPDATE
+                 SET locked_by = EXCLUDED.locked_by, locked_until = EXCLUDED.locked_until,
+                     heartbeat_at = now(), job_id = EXCLUDED.job_id
+                 WHERE source_process_leases.locked_until < now()
+                 RETURNING locked_by`,
+                [owner, lockJob.rows[0].id]
+              );
+              const claims = await Promise.all([acquire(leaseA, 'worker-a'), acquire(leaseB, 'worker-b')]);
+              if (claims.filter((claim) => claim.rowCount === 1).length !== 1) {
+                throw new Error("Atomic process lease allowed zero or multiple concurrent owners");
+              }
+              await client.query("UPDATE source_process_leases SET locked_until = now() - interval '1 second' WHERE source_id = 'osm' AND process_type = 'CAPTURE'");
+              const reclaimed = await acquire(leaseB, 'worker-recovery');
+              if (reclaimed.rowCount !== 1 || reclaimed.rows[0].locked_by !== 'worker-recovery') {
+                throw new Error("Expired process lease could not be reclaimed");
+              }
+            } finally {
+              await Promise.all([leaseA.end(), leaseB.end()]);
+              await client.query("DELETE FROM source_process_leases WHERE source_id = 'osm' AND process_type = 'CAPTURE'");
+              await client.query("DELETE FROM source_process_jobs WHERE id = $1", [lockJob.rows[0].id]);
+            }
+            console.log("PostGIS migrations, raw integrity, parser history, cameras and atomic worker leases verified:", checks.postgis_version);
           } finally {
             await client.end();
           }
           NODE
       - run: npm test
+      - run: node --check workers/ingestion-worker.mjs
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
