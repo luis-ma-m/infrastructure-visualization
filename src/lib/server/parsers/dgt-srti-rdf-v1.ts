@@ -27,6 +27,13 @@ function expanded(name:string,ns:Record<string,string>) {
  const i=name.indexOf(":"); const prefix=i<0?"":name.slice(0,i);
  return {namespace:ns[prefix]||"",local:i<0?name:name.slice(i+1)};
 }
+function attribute(node:XmlNode,namespace:string,name:string):string|null {
+ for(const [key,value] of Object.entries(node.attrs)){
+  const ex=expanded(key,node.ns);
+  if(ex.namespace===namespace&&ex.local===name)return value;
+ }
+ return null;
+}
 function xmlTree(xml:string):XmlNode {
  if(Buffer.byteLength(xml)>20*1024*1024)throw Error("RDF/XML exceeds 20 MiB");
  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("DTD and entity declarations are forbidden");
@@ -57,12 +64,12 @@ function graphFrom(xml:string):Map<string,Resource>{
  const root=xmlTree(xml),g=new Map<string,Resource>();let blank=0;
  const ensure=(uri:string)=>{let r=g.get(uri);if(!r){r={uri,types:[],properties:new Map()};g.set(uri,r);}return r;};
  const add=(r:Resource,p:string,v:Value)=>{const a=r.properties.get(p)||[];a.push(v);r.properties.set(p,a);};
- const subject=(n:XmlNode)=>n.attrs["rdf:about"]|| (n.attrs["rdf:ID"]?"#"+n.attrs["rdf:ID"]:n.attrs["rdf:nodeID"]?"_:"+n.attrs["rdf:nodeID"]:"_:b"+(++blank));
+ const subject=(n:XmlNode)=>attribute(n,RDF,"about")|| (attribute(n,RDF,"ID")?"#"+attribute(n,RDF,"ID"):attribute(n,RDF,"nodeID")?"_:"+attribute(n,RDF,"nodeID"):"_:b"+(++blank));
  const visit=(n:XmlNode,forced?:string):string=>{
   const id=forced||subject(n),r=ensure(id);
   if(n.namespace&&n.namespace!==RDF&&n.local!=="Description"&&n.local!=="RDF")r.types.push(n.namespace+n.local);
   for(const c of n.children){
-   const p=c.namespace+c.local,res=c.attrs["rdf:resource"],node=c.attrs["rdf:nodeID"];
+   const p=c.namespace+c.local,res=attribute(c,RDF,"resource"),node=attribute(c,RDF,"nodeID");
    if(res||node){const v=res||("_:"+node);if(c.namespace===RDF&&c.local==="type")r.types.push(v);else add(r,p,{kind:"resource",value:v});}
    else if(c.children.length){const nested=visit(c.children[0]);add(r,p,{kind:"resource",value:nested});}
    else if(c.text.trim())add(r,p,{kind:"literal",value:c.text.trim()});
