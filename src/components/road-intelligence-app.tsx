@@ -81,7 +81,7 @@ export function RoadIntelligenceApp() {
           <div className="workspace-label">WORKSPACE</div>
           <div className="workspace-select"><div className="workspace-symbol">G</div><div><strong>Global network</strong><small>All territories</small></div><ChevronDown size={15}/></div>
           <div className="nav-label">OBSERVATORY</div>
-          <nav>{navItems.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {setActiveNav(id); setMobileMenu(false);}} className={activeNav === id ? "nav-item active" : "nav-item"}><Icon size={17}/>{label}{id === "sources" && <span className="nav-count">05</span>}</button>)}</nav>
+          <nav>{navItems.map(({id, label, icon: Icon}) => <button key={id} onClick={() => {setActiveNav(id); setMobileMenu(false);}} className={activeNav === id ? "nav-item active" : "nav-item"}><Icon size={17}/>{label}{id === "sources" && <span className="nav-count">07</span>}</button>)}</nav>
 
           <div className="sidebar-divider"/>
           {activeNav === "map" && <>
@@ -109,7 +109,7 @@ export function RoadIntelligenceApp() {
           <div className="metric-grid">
             <Metric icon={<CircleDot size={16}/>} label="EVENTS IN VIEW" value={String(filteredEvents.length).padStart(2,"0")} delta="Illustrative sample" tone="blue"/>
             <Metric icon={<AlertTriangle size={16}/>} label="ACTIVE EVENTS" value={String(filteredEvents.filter(e=>e.status==="active").length).padStart(2,"0")} delta="Demo records only" tone="amber"/>
-            <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value="05" delta="0 connected · 5 planned" tone="cyan"/>
+            <Metric icon={<Database size={16}/>} label="REGISTERED SOURCES" value="07" delta="0 connected · 7 planned" tone="cyan"/>
             <Metric icon={<Signal size={16}/>} label="DATA FRESHNESS" value="—" delta="No live ingestion yet" tone="neutral"/>
           </div>
 
