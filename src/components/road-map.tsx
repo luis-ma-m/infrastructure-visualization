@@ -95,7 +95,7 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
         source: "traffic-cameras",
         layout: { visibility: "visible" },
         paint: {
-          "circle-radius": ["case", ["==", ["get", "id"], selectedCameraId ?? ""], 8, ["interpolate", ["linear"], ["zoom"], 3, 3.5, 12, 6]],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3.5, 12, 6],
           "circle-color": "#45c6a5",
           "circle-stroke-width": 1.5,
           "circle-stroke-color": "#e9fff8"
