@@ -12,9 +12,7 @@ export interface DgtSrtiEvent {
 }
 const RDF="http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const DTX="http://cef.uv.es/lodroadtran18/def/transporte/dtx_srti#";
-const GEO="http://www.w3.org/2003/01/geo/wgs84_pos#";
 const GSP="http://www.opengis.net/ont/geosparql#";
-const TIME="http://www.w3.org/2006/time#";
 
 function entity(s:string):string {
  return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,e:string)=>{
