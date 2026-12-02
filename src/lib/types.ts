@@ -21,12 +21,23 @@ export interface RoadEvent {
   description: string;
   severity?: string;
   status: "active" | "cleared" | "unknown";
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   roadName?: string;
   countryCode?: string;
   publishedAt?: string;
-  observedAt: string;
+  observedAt?: string | null;
+  occurredAt?: string | null;
+  publishedAt?: string | null;
+  sourceUpdatedAt?: string | null;
+  expectedEndAt?: string | null;
+  ingestedAt?: string;
+  fetchedAt?: string;
+  rawRecordId?: string;
+  contentHash?: string;
+  parserVersion?: string;
+  processingStatus?: "PENDING" | "PROCESSED" | "FAILED" | "IGNORED";
+  provenance?: Record<string, unknown>;
   confidence?: number;
   isDemo: boolean;
 }
