@@ -3,7 +3,8 @@ import pg from "pg";
 
 const { Pool } = pg;
 const databaseUrl = process.env.DATABASE_URL;
-const apiBaseUrl = process.env.API_BASE_URL?.replace(/\/$/, "");
+const apiBaseUrlValue = process.env.API_BASE_URL;
+const allowedApiHosts = new Set((process.env.API_ALLOWED_HOSTS || "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean));
 const ingestionToken = process.env.INGESTION_API_TOKEN;
 const workerId = process.env.WORKER_ID || `roadintel-${process.pid}-${randomUUID().slice(0, 8)}`;
 const pollIntervalMs = Number(process.env.WORKER_POLL_INTERVAL_MS || 15000);
@@ -11,7 +12,16 @@ const concurrency = Math.min(8, Math.max(1, Number(process.env.WORKER_CONCURRENC
 const leaseSeconds = 900;
 
 if (!databaseUrl) throw new Error("DATABASE_URL is required by the worker");
-if (!apiBaseUrl) throw new Error("API_BASE_URL is required by the worker");
+if (!apiBaseUrlValue) throw new Error("API_BASE_URL is required by the worker");
+const apiUrl = new URL(apiBaseUrlValue);
+if (
+  apiUrl.protocol !== "https:" || apiUrl.username || apiUrl.password ||
+  apiUrl.pathname !== "/" || apiUrl.search || apiUrl.hash ||
+  !allowedApiHosts.has(apiUrl.hostname.toLowerCase())
+) {
+  throw new Error("API_BASE_URL must be an HTTPS origin whose hostname is listed in API_ALLOWED_HOSTS");
+}
+const apiBaseUrl = apiUrl.origin;
 if (!ingestionToken) throw new Error("INGESTION_API_TOKEN is required by the worker");
 if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 1000) throw new Error("WORKER_POLL_INTERVAL_MS must be at least 1000");
 if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error("WORKER_CONCURRENCY must be a positive integer");
