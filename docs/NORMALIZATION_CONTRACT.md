@@ -98,3 +98,16 @@ The initial category mapping is intentionally conservative. Unknown combinations
 ## 10. DGT camera catalogue
 
 Camera metadata is not modelled as a `RoadEvent`, `RoadObservation` or `RoadSegment`. It is stored in `traffic_cameras`, keyed by provider camera ID, with its source raw-record reference and point geometry. Camera image URLs are validated against the fixed DGT host and numeric ID path. The current JPEG endpoint is a live/current snapshot only; no historical image capture or retention is implemented.
+
+
+## 11. Source-consistent event captures
+
+A `road_events` row must reference a `raw_records` row with the same `source_id`. This is enforced by a composite foreign key in migration `0005_source_consistent_event_captures.sql`, not only by application validation. The migration aborts if mismatched existing rows are found.
+
+## 12. Transport metadata is not source update time
+
+HTTP `Last-Modified` and `ETag` are transport metadata. They must not be copied into `raw_records.source_updated_at` unless the provider documents their source-time semantics. Preserve the headers in the raw capture metadata instead.
+
+## 13. Unverified semantic mappings and event disappearance
+
+Do not infer event resolution, clearance or deletion from a record's absence in a later feed capture. Do not map DGT subcauses or road subtypes to canonical categories until their meaning has been validated against real provider records and documented. Unknown values remain in provenance and normalize to `UNKNOWN`.
