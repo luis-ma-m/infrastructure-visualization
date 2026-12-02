@@ -130,7 +130,7 @@ test("PostgreSQL observability: alert detection, deduplication and resolution us
     await client.query("UPDATE source_process_jobs SET status = 'SUCCEEDED' WHERE id = ANY($1::uuid[])", [failedIds]);
     await client.query("UPDATE source_process_jobs SET status = 'SUCCEEDED', locked_until = NULL WHERE id = $1", [stalled.rows[0].id]);
     await client.query("UPDATE source_process_jobs SET records_accepted = 100, records_rejected = 0 WHERE id = $1", [successfulJob.rows[0].id]);
-    await client.query("UPDATE raw_records SET fetched_at = now() WHERE source_id = $1", [sourceId]);
+    await client.query("UPDATE data_sources SET polling_interval_seconds = 3600 WHERE id = $1", [sourceId]);
     await refreshAlertStates(client);
 
     alerts = await client.query(
