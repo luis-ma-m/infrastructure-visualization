@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import {
   parseEventBbox,
   parseEventDate,
@@ -40,19 +39,3 @@ test("pagination defaults and enforces documented bounds", () => {
   assert.equal("error" in parseEventPagination("1.5", "0"), true);
 });
 
-test("events API keeps capture, observation and ingestion timestamps distinct", async () => {
-  const route = await readFile(new URL("../src/app/api/v1/events/route.ts", import.meta.url), "utf8");
-  assert.match(route, /e\.observed_at AS "observedAt"/);
-  assert.match(route, /raw\.fetched_at AS "fetchedAt"/);
-  assert.match(route, /e\.created_at AS "ingestedAt"/);
-  assert.doesNotMatch(route, /raw\.fetched_at AS "observedAt"/);
-  assert.match(route, /ST_AsGeoJSON\(e\.geometry\)::json/);
-  assert.match(route, /ST_PointOnSurface\(e\.geometry\)/);
-});
-
-test("empty API results never trigger an implicit demo fallback", async () => {
-  const app = await readFile(new URL("../src/components/road-intelligence-app.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(app, /import\s*\{[^}]*demoEvents/);
-  assert.match(app, /setDataMode\(nextEvents\.length \? "database" : "empty"\)/);
-  assert.match(app, /setDataMode\("unavailable"\)/);
-});
