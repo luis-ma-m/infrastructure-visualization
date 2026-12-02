@@ -8,7 +8,7 @@ import {
   Clock3, CloudRain, Database, Filter, Layers3, LocateFixed, Map as MapIcon,
   Menu, RadioTower, Search, Settings2, ShieldAlert, Signal, X
 } from "lucide-react";
-import { demoEvents, sources } from "@/lib/demo-data";
+import { sources } from "@/lib/demo-data";
 import type { RoadEvent, RoadSegmentFeatureCollection, TrafficCamera } from "@/lib/types";
 
 const RoadMap = dynamic(() => import("./road-map").then((m) => m.RoadMap), {
@@ -48,6 +48,7 @@ function mapApiEvent(row: Record<string, unknown>): RoadEvent {
     status,
     latitude: typeof row.latitude === "number" ? row.latitude : null,
     longitude: typeof row.longitude === "number" ? row.longitude : null,
+    geometry: row.geometry && typeof row.geometry === "object" ? row.geometry as { type: string; coordinates: unknown } : null,
     roadName: typeof row.roadName === "string" ? row.roadName : undefined,
     countryCode: typeof row.countryCode === "string" ? row.countryCode : undefined,
     occurredAt: typeof row.occurredAt === "string" ? row.occurredAt : null,
