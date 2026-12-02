@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final]
+    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final]
   push:
-    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final]
+    branches: [main, integration/road-intelligence, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final]
 permissions:
   contents: read
 jobs:
@@ -45,7 +45,15 @@ jobs:
             const migrationFiles = (await readdir("database/migrations"))
               .filter((file) => /^\d+_.*\.sql$/.test(file))
               .sort();
-            if (migrationFiles.length === 0) throw new Error("No database migrations found");
+            const expectedMigrations = [
+              "0001_initial_schema.sql", "0002_dgt_srti_metadata.sql", "0003_versioned_event_history.sql",
+              "0004_dgt_ettraffic_and_cameras.sql", "0005_source_consistent_event_captures.sql",
+              "0006_durable_process_scheduler.sql", "0007_capture_idempotency_and_lease_tokens.sql",
+              "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql"
+            ];
+            if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
+              throw new Error(`Expected migrations 0001–0009 in order; found: ${migrationFiles.join(", ")}`);
+            }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
               console.log(`Applied migration: ${file}`);
@@ -61,7 +69,7 @@ jobs:
                 EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
                 to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
-                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,
+                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,\n                to_regclass('public.source_alert_states') IS NOT NULL AS has_source_alert_states,
                 to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
                 EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
                 (SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_enabled,
@@ -73,7 +81,7 @@ jobs:
             const checks = result.rows[0];
             if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
                 !checks.raw_bytes_required || !checks.raw_delete_protected || !checks.versioned_history_key ||
-                !checks.has_traffic_cameras || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
+                !checks.has_traffic_cameras || !checks.has_source_alert_states || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
                 checks.etraffic_enabled !== false || checks.cameras_enabled !== false ||
                 checks.cameras_redistribution !== null ||
                 checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
