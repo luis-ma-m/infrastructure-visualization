@@ -71,9 +71,9 @@ Record counts separately: source items observed, accepted, rejected, and history
 
 ## 7. DGT SRTI first implementation
 
-The DGT parser must first establish the actual RDF/DATEX II item structure from captured samples and the published model. Do not assume one RDF subject equals one event without validating it. Build fixtures from legally usable, redacted real captures where possible; include malformed, empty and multi-event documents.
+The DGT SRTI parser is implemented in src/lib/server/parsers/dgt-srti-rdf-v1.ts. It follows the published NAP SPARQL model: Situation subjects link to SituationRecord resources; GeoSPARQL WKT is preferred, with WGS84 TPEG point coordinates as a fallback. Current automated fixtures are synthetic and ontology-shaped, not copied from the live feed. Before production activation, inspect a legally usable real raw capture and verify actual RDF structures and CRS values. Keep the source and schedule disabled until that validation and DGT terms review are complete.
 
-The parser must not infer pavement defects from traffic disruption messages. Its initial output is traffic events only, with source codes and original severity/status retained in provenance.
+The parser must not infer pavement defects from traffic disruption messages. Its output is traffic events only. It maps only a small, explicit set of source classes to canonical categories; unmapped classes and unsupported statuses remain UNKNOWN. It preserves source classes, version, severity, validity and timestamp strings in provenance. It never resolves events merely because they disappear from a later capture.
 
 ## 8. Acceptance criteria for the parser milestone
 
