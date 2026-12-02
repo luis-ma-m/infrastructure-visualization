@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main, feat/dgt-srti-raw-ingestion]
+    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final]
   push:
-    branches: [main, feat/dgt-ettraffic-and-cameras]
+    branches: [main, integration/road-intelligence, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final]
 permissions:
   contents: read
 jobs:
@@ -36,7 +36,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { readFile, readdir } from "node:fs/promises";
-          import { createHash } from "node:crypto";
+          import { createHash, randomUUID } from "node:crypto";
           import pg from "pg";
 
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -45,7 +45,15 @@ jobs:
             const migrationFiles = (await readdir("database/migrations"))
               .filter((file) => /^\d+_.*\.sql$/.test(file))
               .sort();
-            if (migrationFiles.length === 0) throw new Error("No database migrations found");
+            const expectedMigrations = [
+              "0001_initial_schema.sql", "0002_dgt_srti_metadata.sql", "0003_versioned_event_history.sql",
+              "0004_dgt_ettraffic_and_cameras.sql", "0005_source_consistent_event_captures.sql",
+              "0006_durable_process_scheduler.sql", "0007_capture_idempotency_and_lease_tokens.sql",
+              "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql"
+            ];
+            if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
+              throw new Error(`Expected migrations 0001–0009 in order; found: ${migrationFiles.join(", ")}`);
+            }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
               console.log(`Applied migration: ${file}`);
@@ -61,7 +69,7 @@ jobs:
                 EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
                 to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
-                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,
+                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,\n                to_regclass('public.source_alert_states') IS NOT NULL AS has_source_alert_states,
                 to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
                 EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
                 (SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_enabled,
@@ -73,12 +81,23 @@ jobs:
             const checks = result.rows[0];
             if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
                 !checks.raw_bytes_required || !checks.raw_delete_protected || !checks.versioned_history_key ||
-                !checks.has_traffic_cameras || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
+                !checks.has_traffic_cameras || !checks.has_source_alert_states || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
                 checks.etraffic_enabled !== false || checks.cameras_enabled !== false ||
                 checks.cameras_redistribution !== null ||
                 checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
                 checks.dgt_polling_interval !== 300) {
               throw new Error("PostGIS migration verification failed");
+            }
+            const cameraColumns = await client.query(`
+              SELECT
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'catalog_presence_status') AS has_catalog_presence,
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_status') AS has_image_status,
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_fetched_at') AS has_image_fetched_at,
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_etag') AS has_image_etag
+            `);
+            if (cameraColumns.rows[0].has_catalog_presence &&
+                (!cameraColumns.rows[0].has_image_status || !cameraColumns.rows[0].has_image_fetched_at || !cameraColumns.rows[0].has_image_etag)) {
+              throw new Error("Camera freshness migration is incomplete");
             }
             const payload = Buffer.from("raw-payload-integrity-test");
             const hash = createHash("sha256").update(payload).digest("hex");
@@ -87,11 +106,16 @@ jobs:
               [hash, payload]
             );
             let deleteWasBlocked = false;
+            await client.query("BEGIN");
+            await client.query("SAVEPOINT raw_delete_check");
             try {
               await client.query("DELETE FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
             } catch (error) {
               deleteWasBlocked = String(error).includes("Raw records are immutable");
             }
+            await client.query("ROLLBACK TO SAVEPOINT raw_delete_check");
+            await client.query("RELEASE SAVEPOINT raw_delete_check");
+            await client.query("COMMIT");
             if (!deleteWasBlocked) throw new Error("Raw record DELETE protection did not reject deletion");
             const retained = await client.query("SELECT count(*)::int AS count FROM raw_records WHERE id = $1", [inserted.rows[0].id]);
             if (retained.rows[0].count !== 1) throw new Error("Raw record was not retained after rejected deletion");
@@ -161,11 +185,109 @@ jobs:
             );
             const cameraGeometry = await client.query("SELECT ST_SRID(geometry) AS srid FROM traffic_cameras WHERE external_id = '2'");
             if (cameraGeometry.rows[0]?.srid !== 4326) throw new Error("Camera geometry is not stored in SRID 4326");
-            console.log("PostGIS migration, raw integrity, parser history and camera schema verified:", checks.postgis_version);
+            const processTables = await client.query(`
+              SELECT
+                to_regclass('public.source_process_schedules') IS NOT NULL AS has_schedules,
+                to_regclass('public.source_process_jobs') IS NOT NULL AS has_jobs,
+                to_regclass('public.source_process_leases') IS NOT NULL AS has_leases
+            `);
+            if (processTables.rows[0].has_schedules) {
+              if (!processTables.rows[0].has_jobs || !processTables.rows[0].has_leases) {
+                throw new Error("Durable process scheduler migration is incomplete");
+              }
+              const schedules = await client.query("SELECT count(*)::int AS enabled FROM source_process_schedules WHERE enabled = true");
+              if (schedules.rows[0].enabled !== 0) throw new Error("A source process schedule must remain disabled by default");
+              const lockJob = await client.query(
+                "INSERT INTO source_process_jobs (source_id, process_type, idempotency_key) VALUES ('osm', 'CAPTURE', 'ci-atomic-lease-test') RETURNING id"
+              );
+              const leaseA = new pg.Client({ connectionString: process.env.DATABASE_URL });
+              const leaseB = new pg.Client({ connectionString: process.env.DATABASE_URL });
+              await Promise.all([leaseA.connect(), leaseB.connect()]);
+              try {
+                const tokenA = randomUUID();
+                const tokenB = randomUUID();
+                const acquire = (leaseClient, owner, token) => leaseClient.query(
+                  `INSERT INTO source_process_leases
+                     (source_id, process_type, locked_by, lease_token, locked_until, heartbeat_at, job_id)
+                   VALUES ('osm', 'CAPTURE', $1, $2, now() + interval '60 seconds', now(), $3)
+                   ON CONFLICT (source_id, process_type) DO UPDATE
+                   SET locked_by = EXCLUDED.locked_by, lease_token = EXCLUDED.lease_token,
+                       locked_until = EXCLUDED.locked_until, heartbeat_at = now(), job_id = EXCLUDED.job_id
+                   WHERE source_process_leases.locked_until < now()
+                   RETURNING locked_by, lease_token`,
+                  [owner, token, lockJob.rows[0].id]
+                );
+                const claims = await Promise.all([
+                  acquire(leaseA, 'worker-a', tokenA),
+                  acquire(leaseB, 'worker-b', tokenB)
+                ]);
+                if (claims.filter((claim) => claim.rowCount === 1).length !== 1) {
+                  throw new Error("Atomic process lease allowed zero or multiple concurrent owners");
+                }
+                const winningToken = claims[0].rowCount === 1 ? tokenA : tokenB;
+                const winningOwner = claims[0].rowCount === 1 ? 'worker-a' : 'worker-b';
+                await client.query(
+                  `UPDATE source_process_jobs
+                   SET status = 'PROCESSING', locked_by = $2, lease_token = $3,
+                       locked_until = now() + interval '60 seconds', attempts = 1
+                   WHERE id = $1`,
+                  [lockJob.rows[0].id, winningOwner, winningToken]
+                );
+                await client.query("UPDATE source_process_leases SET locked_until = now() - interval '1 second' WHERE source_id = 'osm' AND process_type = 'CAPTURE'");
+                const recoveryToken = randomUUID();
+                const reclaimed = await acquire(leaseB, 'worker-recovery', recoveryToken);
+                if (reclaimed.rowCount !== 1 || reclaimed.rows[0].locked_by !== 'worker-recovery') {
+                  throw new Error("Expired process lease could not be reclaimed");
+                }
+                await client.query(
+                  `UPDATE source_process_jobs SET locked_by = 'worker-recovery', lease_token = $2,
+                     locked_until = now() + interval '60 seconds' WHERE id = $1`,
+                  [lockJob.rows[0].id, recoveryToken]
+                );
+                const staleCompletion = await client.query(
+                  `UPDATE source_process_jobs SET status = 'SUCCEEDED'
+                   WHERE id = $1 AND locked_by = $2 AND lease_token = $3
+                     AND EXISTS (SELECT 1 FROM source_process_leases
+                       WHERE job_id = $1 AND locked_by = $2 AND lease_token = $3 AND locked_until > now())
+                   RETURNING id`,
+                  [lockJob.rows[0].id, winningOwner, winningToken]
+                );
+                if (staleCompletion.rowCount !== 0) throw new Error("A stale lease owner completed a reclaimed job");
+              } finally {
+                await Promise.all([leaseA.end(), leaseB.end()]);
+                await client.query("DELETE FROM source_process_leases WHERE source_id = 'osm' AND process_type = 'CAPTURE'");
+                await client.query("DELETE FROM source_process_jobs WHERE id = $1", [lockJob.rows[0].id]);
+              }
+            }
+            console.log("PostGIS migrations, raw integrity, parser history, cameras and process leases verified:", checks.postgis_version);
           } finally {
             await client.end();
           }
           NODE
+      - name: Run unit and PostGIS integration tests
+        env:
+          DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
+        run: npm test
+      - name: Build and smoke-test worker container
+        env:
+          DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
+        run: |
+          docker build -f Dockerfile.worker -t road-intelligence-worker:ci .
+          docker run -d --name road-intelligence-worker-ci --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e API_BASE_URL="https://localhost" \
+            -e API_ALLOWED_HOSTS="localhost" \
+            -e INGESTION_API_TOKEN="ci-only-not-a-real-secret" \
+            -e WORKER_POLL_INTERVAL_MS="1000" \
+            road-intelligence-worker:ci
+          sleep 3
+          docker logs road-intelligence-worker-ci | grep "Worker started"
+          docker stop --time 20 road-intelligence-worker-ci
+          docker logs road-intelligence-worker-ci | grep "Worker stopped cleanly"
+          docker rm road-intelligence-worker-ci
+      - name: Check worker syntax when present
+        if: hashFiles('workers/ingestion-worker.mjs') != ''
+        run: node --check workers/ingestion-worker.mjs
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
