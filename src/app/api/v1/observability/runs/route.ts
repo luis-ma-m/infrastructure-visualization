@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "../../../../../lib/server/db";
+import { getPool } from "../../../../../lib/server/db.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

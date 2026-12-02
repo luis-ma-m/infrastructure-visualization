@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "../../../../../lib/server/db";
-import { deriveSourceStatus, sourceStaleAfterSeconds } from "../../../../../lib/server/observability-state";
+import { getPool } from "../../../../../lib/server/db.ts";
+import { deriveSourceStatus, sourceStaleAfterSeconds } from "../../../../../lib/server/observability-state.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
