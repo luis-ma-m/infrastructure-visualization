@@ -89,7 +89,8 @@ export class DgtEtrafficConnector implements DataSourceConnector {
         httpStatus: response.status,
         contentLength: payload.length,
         requestFilters: JSON.stringify(DGT_ETRAFFIC_FILTERS),
-        responseEtag: response.headers.get("etag")
+        responseEtag: response.headers.get("etag"),
+        lastModified: response.headers.get("last-modified")
       }
     };
   }
