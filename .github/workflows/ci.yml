@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh]
+    branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/road-intelligence-observability]
   push:
-    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh]
+    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/road-intelligence-observability]
 permissions:
   contents: read
 jobs:
@@ -90,6 +90,11 @@ jobs:
             if (cameraColumns.rows[0].has_catalog_presence &&
                 (!cameraColumns.rows[0].has_image_status || !cameraColumns.rows[0].has_image_fetched_at || !cameraColumns.rows[0].has_image_etag)) {
               throw new Error("Camera freshness migration is incomplete");
+            }
+            const alertTable = await client.query("SELECT to_regclass('public.source_alert_states') IS NOT NULL AS exists");
+            if (alertTable.rows[0].exists) {
+              const alertIndex = await client.query("SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'source_alert_states' AND indexdef LIKE '%UNIQUE%source_id, alert_type, fingerprint%') AS exists");
+              if (!alertIndex.rows[0].exists) throw new Error("Source alert deduplication constraint is missing");
             }
             const payload = Buffer.from("raw-payload-integrity-test");
             const hash = createHash("sha256").update(payload).digest("hex");
