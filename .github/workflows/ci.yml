@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main, feat/dgt-srti-raw-ingestion]
+    branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh]
   push:
-    branches: [main, feat/dgt-ettraffic-and-cameras]
+    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh]
 permissions:
   contents: read
 jobs:
@@ -79,6 +79,17 @@ jobs:
                 checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
                 checks.dgt_polling_interval !== 300) {
               throw new Error("PostGIS migration verification failed");
+            }
+            const cameraColumns = await client.query(`
+              SELECT
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'catalog_presence_status') AS has_catalog_presence,
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_status') AS has_image_status,
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_fetched_at') AS has_image_fetched_at,
+                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_etag') AS has_image_etag
+            `);
+            if (cameraColumns.rows[0].has_catalog_presence &&
+                (!cameraColumns.rows[0].has_image_status || !cameraColumns.rows[0].has_image_fetched_at || !cameraColumns.rows[0].has_image_etag)) {
+              throw new Error("Camera freshness migration is incomplete");
             }
             const payload = Buffer.from("raw-payload-integrity-test");
             const hash = createHash("sha256").update(payload).digest("hex");
@@ -161,11 +172,59 @@ jobs:
             );
             const cameraGeometry = await client.query("SELECT ST_SRID(geometry) AS srid FROM traffic_cameras WHERE external_id = '2'");
             if (cameraGeometry.rows[0]?.srid !== 4326) throw new Error("Camera geometry is not stored in SRID 4326");
-            console.log("PostGIS migration, raw integrity, parser history and camera schema verified:", checks.postgis_version);
+            const processTables = await client.query(`
+              SELECT
+                to_regclass('public.source_process_schedules') IS NOT NULL AS has_schedules,
+                to_regclass('public.source_process_jobs') IS NOT NULL AS has_jobs,
+                to_regclass('public.source_process_leases') IS NOT NULL AS has_leases
+            `);
+            if (processTables.rows[0].has_schedules) {
+              if (!processTables.rows[0].has_jobs || !processTables.rows[0].has_leases) {
+                throw new Error("Durable process scheduler migration is incomplete");
+              }
+              const schedules = await client.query("SELECT count(*)::int AS enabled FROM source_process_schedules WHERE enabled = true");
+              if (schedules.rows[0].enabled !== 0) throw new Error("A source process schedule must remain disabled by default");
+              const lockJob = await client.query(
+                "INSERT INTO source_process_jobs (source_id, process_type, idempotency_key) VALUES ('osm', 'CAPTURE', 'ci-atomic-lease-test') RETURNING id"
+              );
+              const leaseA = new pg.Client({ connectionString: process.env.DATABASE_URL });
+              const leaseB = new pg.Client({ connectionString: process.env.DATABASE_URL });
+              await Promise.all([leaseA.connect(), leaseB.connect()]);
+              try {
+                const acquire = (leaseClient, owner) => leaseClient.query(
+                  `INSERT INTO source_process_leases (source_id, process_type, locked_by, locked_until, heartbeat_at, job_id)
+                   VALUES ('osm', 'CAPTURE', $1, now() + interval '60 seconds', now(), $2)
+                   ON CONFLICT (source_id, process_type) DO UPDATE
+                   SET locked_by = EXCLUDED.locked_by, locked_until = EXCLUDED.locked_until,
+                       heartbeat_at = now(), job_id = EXCLUDED.job_id
+                   WHERE source_process_leases.locked_until < now()
+                   RETURNING locked_by`,
+                  [owner, lockJob.rows[0].id]
+                );
+                const claims = await Promise.all([acquire(leaseA, 'worker-a'), acquire(leaseB, 'worker-b')]);
+                if (claims.filter((claim) => claim.rowCount === 1).length !== 1) {
+                  throw new Error("Atomic process lease allowed zero or multiple concurrent owners");
+                }
+                await client.query("UPDATE source_process_leases SET locked_until = now() - interval '1 second' WHERE source_id = 'osm' AND process_type = 'CAPTURE'");
+                const reclaimed = await acquire(leaseB, 'worker-recovery');
+                if (reclaimed.rowCount !== 1 || reclaimed.rows[0].locked_by !== 'worker-recovery') {
+                  throw new Error("Expired process lease could not be reclaimed");
+                }
+              } finally {
+                await Promise.all([leaseA.end(), leaseB.end()]);
+                await client.query("DELETE FROM source_process_leases WHERE source_id = 'osm' AND process_type = 'CAPTURE'");
+                await client.query("DELETE FROM source_process_jobs WHERE id = $1", [lockJob.rows[0].id]);
+              }
+            }
+            console.log("PostGIS migrations, raw integrity, parser history, cameras and process leases verified:", checks.postgis_version);
           } finally {
             await client.end();
           }
           NODE
+      - run: npm test
+      - name: Check worker syntax when present
+        if: hashFiles('workers/ingestion-worker.mjs') != ''
+        run: node --check workers/ingestion-worker.mjs
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
