@@ -86,11 +86,28 @@ function category(types:string[]):DgtSrtiEvent["category"]{
  if(n.has("weatherrelatedroadconditions")||n.has("poorenvironmentconditions"))return "WEATHER";
  if(n.has("roadsurfacecondition"))return "ROAD_SURFACE";return "UNKNOWN";
 }
+function validWktCoordinates(wkt:string):boolean{
+ const body=wkt.match(/^[A-Z]+\s*(?:Z\s*)?\(([\s\S]+)\)$/i)?.[1];
+ if(!body)return false;
+ const chunks=body.split(",");
+ if(!chunks.length)return false;
+ return chunks.every(chunk=>{
+  const numbers=chunk.match(/[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g);
+  if(!numbers||numbers.length<2)return false;
+  const lon=Number(numbers[0]),lat=Number(numbers[1]);
+  return Number.isFinite(lon)&&Number.isFinite(lat)&&lon>=-180&&lon<=180&&lat>=-90&&lat<=90;
+ });
+}
 function geometry(g:Map<string,Resource>,r:Resource):{wkt:string|null;source:string|null}{
  const geom=linked(g,r,"hasGeometry"),wkt=lit(geom,"asWKT");
  if(wkt){
   const m=wkt.match(/^(?:<([^>]+)>\s*)?((?:SRID=\d+;\s*)?(?:POINT|LINESTRING|MULTIPOINT|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\s*(?:Z\s*)?\([\s\S]+\))$/i);
-  if(m&&(!m[1]||/(CRS84|4326)$/i.test(m[1])))return{wkt:m[2].replace(/^SRID=4326;\s*/i,""),source:"GeoSPARQL asWKT"};
+  if(m&&(!m[1]||/(CRS84|4326)$/i.test(m[1]))){
+   const srid=m[2].match(/^SRID=(\d+);/i);
+   if(srid&&srid[1]!=="4326")return{wkt:null,source:"unsupported-or-invalid-wkt"};
+   const normalized=m[2].replace(/^SRID=4326;\s*/i,"");
+   if(validWktCoordinates(normalized))return{wkt:normalized,source:"GeoSPARQL asWKT"};
+  }
   return{wkt:null,source:"unsupported-or-invalid-wkt"};
  }
  const loc=linked(g,r,"hasLocationReference");if(!loc)return{wkt:null,source:null};
