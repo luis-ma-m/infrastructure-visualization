@@ -1,0 +1,25 @@
+{
+  "camaras": [
+    {
+      "id": "62",
+      "carretera": "A-62",
+      "pk": "145,200",
+      "sentido": "Creciente",
+      "latitud": "42,0676",
+      "longitud": "-4,2227",
+      "provincia": "34",
+      "fecha": "2026-12-02T10:15:00",
+      "imagen": "https://etraffic.dgt.es/camarasEtraffic/301.jpg"
+    },
+    {
+      "id": "63",
+      "carretera": "A-6",
+      "pk": "120.500",
+      "sentido": "Decreciente",
+      "latitud": 40.7128,
+      "longitud": -4.1234,
+      "provincia": "28",
+      "fecha": "2026-12-02T10:10:00"
+    }
+  ]
+}
