@@ -62,26 +62,26 @@ The DGT SRTI connector captures and preserves the exact RDF/XML response. Parser
 2. Confirm current DGT terms and source metadata. Keep the source disabled until a first live capture has been reviewed.
 3. For a controlled operator test, enable only the source row:
 
-\`\`\`sql
+```sql
 UPDATE data_sources SET enabled = true, updated_at = now() WHERE id = 'dgt-srti';
-\`\`\`
+```
 
 4. Trigger one capture from a trusted operator environment:
 
-\`\`\`bash
-curl -X POST \\
-  -H "Authorization: Bearer $INGESTION_API_TOKEN" \\
-  -H "Idempotency-Key: srti-manual-$(date +%s)" \\
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  -H "Idempotency-Key: srti-manual-$(date +%s)" \
   https://YOUR_HOST/api/v1/ingestion/sources/dgt-srti/run
-\`\`\`
+```
 
 5. Take the returned rawRecordId and normalize the immutable capture:
 
-\`\`\`bash
-curl -X POST \\
-  -H "Authorization: Bearer $INGESTION_API_TOKEN" \\
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
   https://YOUR_HOST/api/v1/normalization/raw-records/RAW_RECORD_UUID/run
-\`\`\`
+```
 
 The parser recognizes RDF SituationRecord resources linked from Situation subjects, preserves source type/version/severity/status and comments in provenance, reads GeoSPARQL WKT, and falls back to WGS84 TPEG point coordinates when no WKT geometry is supplied. It accepts WKT without a CRS declaration or explicitly marked CRS84/EPSG:4326 only. It does not transform unknown coordinate systems.
 
