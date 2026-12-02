@@ -122,3 +122,16 @@ curl -X POST \
 Query imported camera metadata with `GET /api/v1/cameras` (optional WGS84 `bbox=west,south,east,north` and `limit`). Current JPEG frames are proxied through `GET /api/v1/cameras/{id}/image`; only numeric IDs and the fixed DGT host/path are accepted. Images are cached briefly for 20 seconds and are not archived. The catalogue's `fecha` value is retained as source text, without assuming a timezone.
 
 The supplied endpoint observations establish the technical shape of the API, not a licence to redistribute its data or images. Keep `redistribution_allowed` unresolved until DGT terms are checked. Do not expose the image proxy as a general URL fetcher.
+
+
+### Source timestamps and transport metadata
+
+HTTP `Last-Modified` is retained only in the raw capture's transport metadata. It is not assigned to `raw_records.source_updated_at` unless the provider explicitly documents that it represents the source's update time. DGT SRTI, eTraffic and camera catalogue captures currently leave `source_updated_at` NULL.
+
+### Conservative eTraffic normalization
+
+The parser currently maps only the direct observed DGT cause labels `Accidente`, `Obras` and `Meteorológicos` to their corresponding canonical categories. Subcauses and road subtypes remain in provenance and do not independently imply canonical categories. Only the observed explicit `active` status maps to `ACTIVE`; other status strings remain `UNKNOWN` until validated. The disappearance of a record from a later feed capture never resolves or clears an event.
+
+### Next ingestion milestone (not part of this PR)
+
+Before enabling scheduled ingestion, add per-source mutual exclusion for ingestion runs. The reservation must be atomic in the database so two concurrent requests or scheduler invocations cannot start overlapping runs for the same source. Manual ingestion remains available for the current milestone.
