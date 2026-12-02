@@ -41,8 +41,9 @@ function isPosition(value: unknown): value is number[] {
 function validCoordinates(type: Geometry["type"], coordinates: unknown): boolean {
   if (type === "Point") return isPosition(coordinates);
   if (!Array.isArray(coordinates) || coordinates.length === 0) return false;
-  if (type === "MultiPoint" || type === "LineString") return coordinates.every(isPosition);
-  return coordinates.every((line) => Array.isArray(line) && line.length > 0 && line.every(isPosition));
+  if (type === "MultiPoint") return coordinates.every(isPosition);
+  if (type === "LineString") return coordinates.length >= 2 && coordinates.every(isPosition);
+  return coordinates.every((line) => Array.isArray(line) && line.length >= 2 && line.every(isPosition));
 }
 
 function parseGeometry(value: unknown): Geometry | null {
