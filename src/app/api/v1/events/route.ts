@@ -1,34 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/server/db";
+import { EVENT_CATEGORIES, EVENT_STATUSES, parseEventBbox, parseEventDate, parseEventPagination } from "@/lib/server/events-api-contract";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const categories = new Set([
-  "ACCIDENT", "ROADWORK", "ROAD_CLOSURE", "OBSTRUCTION", "HAZARD",
-  "CONGESTION", "WEATHER", "ROAD_SURFACE", "INFRASTRUCTURE_DEFECT", "UNKNOWN"
-]);
-const statuses = new Set(["ACTIVE", "CLEARED", "PLANNED", "UNKNOWN"]);
-
-function parseDate(value: string | null, name: string): Date | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) throw new Error(`Invalid ${name} date`);
-  return parsed;
-}
-
-function parseBbox(value: string): [number, number, number, number] | null {
-  const coordinates = value.split(",").map(Number);
-  if (
-    coordinates.length !== 4 || coordinates.some((coordinate) => !Number.isFinite(coordinate)) ||
-    coordinates[0] < -180 || coordinates[0] > 180 ||
-    coordinates[2] < -180 || coordinates[2] > 180 ||
-    coordinates[1] < -90 || coordinates[1] > 90 ||
-    coordinates[3] < -90 || coordinates[3] > 90 ||
-    coordinates[1] >= coordinates[3] || coordinates[0] === coordinates[2]
-  ) return null;
-  return coordinates as [number, number, number, number];
-}
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -38,16 +13,16 @@ export async function GET(request: NextRequest) {
   try {
     const bbox = params.get("bbox");
     if (bbox) {
-      const coordinates = parseBbox(bbox);
-      if (!coordinates) {
+      const parsedBbox = parseEventBbox(bbox);
+      if (!parsedBbox) {
         return NextResponse.json({ error: "bbox must contain valid west,south,east,north WGS84 coordinates." }, { status: 400 });
       }
-      if (coordinates[0] < coordinates[2]) {
-        values.push(...coordinates);
+      if (!parsedBbox.crossesAntimeridian) {
+        values.push(parsedBbox.west, parsedBbox.south, parsedBbox.east, parsedBbox.north);
         const box = `ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`;
         where.push(`e.geometry IS NOT NULL AND e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})`);
       } else {
-        values.push(coordinates[0], coordinates[1], 180, coordinates[3], -180, coordinates[1], coordinates[2], coordinates[3]);
+        values.push(parsedBbox.west, parsedBbox.south, 180, parsedBbox.north, -180, parsedBbox.south, parsedBbox.east, parsedBbox.north);
         const westBox = `ST_MakeEnvelope($${values.length - 7}, $${values.length - 6}, $${values.length - 5}, $${values.length - 4}, 4326)`;
         const eastBox = `ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`;
         where.push(`e.geometry IS NOT NULL AND ((e.geometry && ${westBox} AND ST_Intersects(e.geometry, ${westBox})) OR (e.geometry && ${eastBox} AND ST_Intersects(e.geometry, ${eastBox})))`);
@@ -62,14 +37,14 @@ export async function GET(request: NextRequest) {
 
     const category = params.get("category")?.toUpperCase() ?? null;
     if (category) {
-      if (!categories.has(category)) return NextResponse.json({ error: "Unsupported event category." }, { status: 400 });
+      if (!EVENT_CATEGORIES.has(category)) return NextResponse.json({ error: "Unsupported event category." }, { status: 400 });
       values.push(category);
       where.push(`e.category = $${values.length}`);
     }
 
     const status = params.get("status")?.toUpperCase() ?? null;
     if (status) {
-      if (!statuses.has(status)) return NextResponse.json({ error: "Unsupported event status." }, { status: 400 });
+      if (!EVENT_STATUSES.has(status)) return NextResponse.json({ error: "Unsupported event status." }, { status: 400 });
       values.push(status);
       where.push(`e.status = $${values.length}`);
     }
@@ -81,8 +56,8 @@ export async function GET(request: NextRequest) {
       where.push(`e.country_code = $${values.length}`);
     }
 
-    const from = parseDate(params.get("from"), "from");
-    const to = parseDate(params.get("to"), "to");
+    const from = parseEventDate(params.get("from"), "from");
+    const to = parseEventDate(params.get("to"), "to");
     if (from && to && from > to) {
       return NextResponse.json({ error: "'from' must be earlier than or equal to 'to'." }, { status: 400 });
     }
@@ -95,14 +70,9 @@ export async function GET(request: NextRequest) {
       where.push(`COALESCE(e.observed_at, e.published_at, e.occurred_at) <= $${values.length}`);
     }
 
-    const limit = Number(params.get("limit") ?? 500);
-    const offset = Number(params.get("offset") ?? 0);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
-      return NextResponse.json({ error: "limit must be an integer between 1 and 1000." }, { status: 400 });
-    }
-    if (!Number.isInteger(offset) || offset < 0 || offset > 1_000_000) {
-      return NextResponse.json({ error: "offset must be a non-negative integer no greater than 1000000." }, { status: 400 });
-    }
+    const pagination = parseEventPagination(params.get("limit"), params.get("offset"));
+    if ("error" in pagination) return NextResponse.json({ error: pagination.error }, { status: 400 });
+    const { limit, offset } = pagination;
 
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const pool = getPool();
