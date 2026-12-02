@@ -10,6 +10,7 @@ export interface DgtCamera {
   provinceCode: string | null;
   sourceDate: string | null;
   imageUrl: string;
+  imageExternalId: string;
   sourceProperties: Record<string, unknown>;
 }
 
@@ -20,7 +21,9 @@ function optionalString(value: unknown): string | null {
 function numberValue(value: unknown): number | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   if (String(value).trim() === "") return null;
-  const number = Number(value);
+  const raw = String(value).trim();
+  const normalized = raw.includes(",") && !raw.includes(".") ? raw.replace(",", ".") : raw;
+  const number = Number(normalized);
   return Number.isFinite(number) ? number : null;
 }
 
@@ -66,8 +69,10 @@ export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
         rejected.push({ sourceItemId: externalId, code: "INVALID_IMAGE_URL", message: "Camera image URL is invalid" });
         continue;
       }
-      if (image.protocol !== "https:" || image.hostname !== "etraffic.dgt.es" || image.username || image.password || image.search || image.hash || image.pathname !== `/camarasEtraffic/${idNumber}.jpg`) {
-        rejected.push({ sourceItemId: externalId, code: "UNAPPROVED_IMAGE_URL", message: "Camera image URL is outside the DGT camera host and id path" });
+      const imageMatch = image.pathname.match(/^\/camarasEtraffic\/(\d+)\.jpg$/);
+      const imageExternalId = imageMatch ? Number(imageMatch[1]) : NaN;
+      if (image.protocol !== "https:" || image.hostname !== "etraffic.dgt.es" || image.username || image.password || image.search || image.hash || !Number.isSafeInteger(imageExternalId) || imageExternalId < 2) {
+        rejected.push({ sourceItemId: externalId, code: "UNAPPROVED_IMAGE_URL", message: "Camera image URL is outside the approved DGT host and numeric image path" });
         continue;
       }
       const pk = numberValue(row.pk);
@@ -82,6 +87,7 @@ export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
         // fecha has no timezone in the supplied catalogue contract; keep the exact text.
         sourceDate: optionalString(row.fecha),
         imageUrl: image.toString(),
+        imageExternalId: String(imageExternalId),
         sourceProperties: { ...row, sourceItemIndex: index }
       });
       if (row.fecha && !optionalString(row.fecha)) {
