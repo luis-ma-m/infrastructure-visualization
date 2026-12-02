@@ -81,4 +81,13 @@ export interface TrafficCamera {
   provinceCode: string | null;
   sourceDate: string | null;
   imageUrl: string;
+  catalogPresenceStatus?: "UNKNOWN" | "PRESENT" | "NOT_SEEN";
+  lastSeenInCatalogAt?: string | null;
+  lastCatalogProcessedAt?: string | null;
+  imageStatus?: "UNKNOWN" | "AVAILABLE" | "UNAVAILABLE" | "ERROR";
+  imageCheckedAt?: string | null;
+  imageFetchedAt?: string | null;
+  imageLastModified?: string | null;
+  imageAgeSeconds?: number | null;
+  imageError?: string | null;
 }
