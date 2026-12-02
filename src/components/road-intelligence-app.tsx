@@ -364,7 +364,10 @@ type ObservabilitySource = {
   frequencySeconds: number | null;
   lastAttemptAt: string | null;
   lastCaptureAt: string | null;
+  lastSuccessfulCaptureAt: string | null;
   lastProcessedCaptureAt: string | null;
+  lastErrorAt: string | null;
+  scheduleEnabled: boolean | null;
   lastErrorAt: string | null;
   ageSeconds: number | null;
   staleAfterSeconds: number | null;
@@ -379,6 +382,8 @@ type ObservabilitySource = {
   duplicates24h: number;
   errors24h: number;
   rejectionRate24h: number | null;
+  averageCaptureDurationMs: number | null;
+  averageProcessingDurationMs: number | null;
   averageCaptureDurationMs: number | null;
   averageProcessingDurationMs: number | null;
   lastError: string | null;
@@ -503,12 +508,17 @@ function ObservabilityPanel() {
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:12,fontSize:11}}>
             <div><span style={{color:"#8294a5"}}>Frequency</span><strong style={{display:"block",marginTop:2}}>{source.frequencySeconds ? `${Math.round(source.frequencySeconds / 60)} min` : "Not configured"}</strong></div>
             <div><span style={{color:"#8294a5"}}>Data age</span><strong style={{display:"block",marginTop:2}}>{formatOperationalAge(source.ageSeconds)}</strong></div>
-            <div><span style={{color:"#8294a5"}}>Last capture</span><strong style={{display:"block",marginTop:2}}>{source.lastCaptureAt ? new Date(source.lastCaptureAt).toLocaleString() : "Never"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last attempt</span><strong style={{display:"block",marginTop:2}}>{source.lastAttemptAt ? new Date(source.lastAttemptAt).toLocaleString() : "Never"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last successful capture</span><strong style={{display:"block",marginTop:2}}>{source.lastSuccessfulCaptureAt ? new Date(source.lastSuccessfulCaptureAt).toLocaleString() : "Never"}</strong></div>
             <div><span style={{color:"#8294a5"}}>Last processed</span><strong style={{display:"block",marginTop:2}}>{source.lastProcessedCaptureAt ? new Date(source.lastProcessedCaptureAt).toLocaleString() : "Never"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last error</span><strong style={{display:"block",marginTop:2}}>{source.lastErrorAt ? new Date(source.lastErrorAt).toLocaleString() : "None recorded"}</strong></div>
             <div><span style={{color:"#8294a5"}}>Failures in a row</span><strong style={{display:"block",marginTop:2}}>{source.consecutiveFailures}</strong></div>
             <div><span style={{color:"#8294a5"}}>Queue</span><strong style={{display:"block",marginTop:2}}>{source.pendingJobs} pending · {source.processingJobs} running</strong></div>
             <div><span style={{color:"#8294a5"}}>Accepted / rejected (24h)</span><strong style={{display:"block",marginTop:2}}>{source.recordsAccepted24h} / {source.recordsRejected24h}</strong></div>
             <div><span style={{color:"#8294a5"}}>Rejected rate (24h)</span><strong style={{display:"block",marginTop:2}}>{source.rejectionRate24h == null ? "—" : `${(source.rejectionRate24h * 100).toFixed(1)}%`}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Bytes received (24h)</span><strong style={{display:"block",marginTop:2}}>{(source.bytesReceived24h / 1024 / 1024).toFixed(2)} MiB</strong></div>
+            <div><span style={{color:"#8294a5"}}>Duplicates / errors (24h)</span><strong style={{display:"block",marginTop:2}}>{source.duplicates24h} / {source.errors24h}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Avg capture / parse</span><strong style={{display:"block",marginTop:2}}>{source.averageCaptureDurationMs == null ? "—" : `${(source.averageCaptureDurationMs / 1000).toFixed(1)}s`} / {source.averageProcessingDurationMs == null ? "—" : `${(source.averageProcessingDurationMs / 1000).toFixed(1)}s`}</strong></div>
           </div>
           {source.lastError && <div style={{marginTop:10,padding:8,borderRadius:5,background:"#2b1d22",color:"#f0a0a0",fontSize:11,overflowWrap:"anywhere"}}>{source.lastError}</div>}
         </div>)}
