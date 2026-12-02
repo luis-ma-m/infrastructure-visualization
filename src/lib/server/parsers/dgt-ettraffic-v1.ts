@@ -21,7 +21,7 @@ export interface DgtEtrafficEvent {
 }
 
 function decodePayload(payload: Buffer): string {
-  const encoded = payload.toString("utf8").replace(/\\s/g, "");
+  const encoded = payload.toString("utf8").replace(/\s/g, "");
   if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
     throw new Error("DGT eTraffic payload is not valid Base64 text");
   }
