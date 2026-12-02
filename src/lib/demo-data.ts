@@ -12,6 +12,26 @@ export const sources: DataSource[] = [
     description: "Spanish traffic events published through the National Access Point."
   },
   {
+    id: "dgt-ettraffic",
+    name: "DGT eTraffic",
+    provider: "Dirección General de Tráfico",
+    coverage: "Spain",
+    kind: "Open data",
+    categories: ["Traffic events"],
+    status: "planned",
+    description: "Live traffic situations through the DGT eTraffic service; raw capture and versioned normalization are available, activation remains manual."
+  },
+  {
+    id: "dgt-cameras",
+    name: "DGT traffic cameras",
+    provider: "Dirección General de Tráfico",
+    coverage: "Spain",
+    kind: "Open data",
+    categories: ["Traffic cameras"],
+    status: "planned",
+    description: "Camera locations and current JPEG snapshots; catalogue import is manual and image history is not retained."
+  },
+  {
     id: "osm",
     name: "OpenStreetMap",
     provider: "OpenStreetMap contributors",
