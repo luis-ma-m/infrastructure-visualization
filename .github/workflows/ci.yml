@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main, feat/dgt-srti-raw-ingestion]
   push:
-    branches: [main]
+    branches: [main, feat/dgt-ettraffic-and-cameras]
 permissions:
   contents: read
 jobs:
