@@ -21,7 +21,7 @@ The required DGT SRTI cadence is five minutes. Vercel Cron is a trigger for a Ve
 
 ## Run locally
 
-Requirements: Node.js 22+, PostgreSQL with migrations `0001` through `0006` applied, and a deployed application with the authenticated ingestion endpoints.
+Requirements: Node.js 22+, PostgreSQL with migrations `0001` through `0007` applied, and a deployed application with the authenticated ingestion endpoints.
 
 Required environment variables:
 
