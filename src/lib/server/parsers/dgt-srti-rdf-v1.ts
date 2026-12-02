@@ -33,16 +33,16 @@ function xmlTree(xml:string):XmlNode {
  if(Buffer.byteLength(xml)>20*1024*1024)throw Error("RDF/XML exceeds 20 MiB");
  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error("DTD and entity declarations are forbidden");
  const root:XmlNode={name:"#doc",local:"#doc",namespace:"",attrs:{},ns:{},children:[],text:""};
- const stack=[root]; const re=/<!--[\\s\\S]*?-->|<\\?[\\s\\S]*?\\?>|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|<\\/[^>]+>|<[^>]+>|[^<]+/g;
+ const stack=[root]; const re=/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<\/[^>]+>|<[^>]+>|[^<]+/g;
  let m:RegExpExecArray|null; let count=0;
  while((m=re.exec(xml))){
   const t=m[0]; if(t.startsWith("<!--")||t.startsWith("<?"))continue;
   if(t.startsWith("<![CDATA[")){stack[stack.length-1].text+=t.slice(9,-3);continue;}
   if(t.startsWith("</")){const n=stack.pop();if(!n||n===root||n.name!==t.slice(2,-1).trim())throw Error("Mismatched RDF/XML closing tag");continue;}
   if(t.startsWith("<")){
-   const self=/\\/>$/.test(t),inside=t.slice(1,self?-2:-1).trim(),nm=inside.match(/^([^\\s/>]+)/);
+   const self=/\/>$/.test(t),inside=t.slice(1,self?-2:-1).trim(),nm=inside.match(/^([^\s/>]+)/);
    if(!nm)throw Error("Invalid RDF/XML element");
-   const attrs:Record<string,string>={};const ar=/([^\\s=/>]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)')/g;let a:RegExpExecArray|null;
+   const attrs:Record<string,string>={};const ar=/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;let a:RegExpExecArray|null;
    while((a=ar.exec(inside.slice(nm[1].length))))attrs[a[1]]=entity(a[2]??a[3]??"");
    const ns={...stack[stack.length-1].ns};
    for(const [k,v] of Object.entries(attrs)){if(k==="xmlns")ns[""]=v;else if(k.startsWith("xmlns:"))ns[k.slice(6)]=v;}
@@ -80,7 +80,7 @@ function vals(r:Resource|undefined,name:string):Value[]{if(!r)return[];const out
 function lit(r:Resource|undefined,...names:string[]):string|null{for(const n of names){const v=vals(r,n).find(x=>x.kind==="literal")?.value;if(v)return v;}return null;}
 function res(r:Resource|undefined,...names:string[]):string|null{for(const n of names){const v=vals(r,n).find(x=>x.kind==="resource")?.value;if(v)return v;}return null;}
 function linked(g:Map<string,Resource>,r:Resource|undefined,...names:string[]):Resource|undefined{const id=res(r,...names);return id?g.get(id):undefined;}
-function iso(v:string|null):string|null{if(!v||!/(Z|[+-]\\d{2}:?\\d{2})$/i.test(v))return null;const d=new Date(v);return Number.isFinite(d.getTime())?d.toISOString():null;}
+function iso(v:string|null):string|null{if(!v||!/(Z|[+-]\d{2}:?\d{2})$/i.test(v))return null;const d=new Date(v);return Number.isFinite(d.getTime())?d.toISOString():null;}
 function category(types:string[]):DgtSrtiEvent["category"]{
  const n=new Set(types.map(x=>local(x).toLowerCase()));
  if(n.has("accident"))return "ACCIDENT";if(n.has("roadworks"))return "ROADWORK";
@@ -91,8 +91,8 @@ function category(types:string[]):DgtSrtiEvent["category"]{
 function geometry(g:Map<string,Resource>,r:Resource):{wkt:string|null;source:string|null}{
  const geom=linked(g,r,"hasGeometry"),wkt=lit(geom,"asWKT");
  if(wkt){
-  const m=wkt.match(/^(?:<([^>]+)>\\s*)?((?:SRID=\\d+;\\s*)?(?:POINT|LINESTRING|MULTIPOINT|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\\s*(?:Z\\s*)?\\([\\s\\S]+\\))$/i);
-  if(m&&(!m[1]||/(CRS84|4326)$/i.test(m[1])))return{wkt:m[2].replace(/^SRID=4326;\\s*/i,""),source:"GeoSPARQL asWKT"};
+  const m=wkt.match(/^(?:<([^>]+)>\s*)?((?:SRID=\d+;\s*)?(?:POINT|LINESTRING|MULTIPOINT|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\s*(?:Z\s*)?\([\s\S]+\))$/i);
+  if(m&&(!m[1]||/(CRS84|4326)$/i.test(m[1])))return{wkt:m[2].replace(/^SRID=4326;\s*/i,""),source:"GeoSPARQL asWKT"};
   return{wkt:null,source:"unsupported-or-invalid-wkt"};
  }
  const loc=linked(g,r,"hasLocationReference");if(!loc)return{wkt:null,source:null};
@@ -120,7 +120,7 @@ function validityDate(g:Map<string,Resource>,r:Resource,which:"Beginning"|"End")
 }
 export class DgtSrtiRdfParserV1 implements RawRecordParser<DgtSrtiEvent>{
  readonly sourceId="dgt-srti";readonly parserVersion="dgt-srti-rdf-v1";
- supports(type:string){return /application\\/rdf\\+xml|application\\/xml|text\\/xml/i.test(type);}
+ supports(type:string){return /application\/rdf\+xml|application\/xml|text\/xml/i.test(type);}
  async parse(input:RawRecordForParsing):Promise<ParseResult<DgtSrtiEvent>>{
   if(!this.supports(input.contentType))throw Error("DGT SRTI parser requires RDF/XML");
   const xml=input.payload.toString("utf8");if(!xml.trim())throw Error("DGT SRTI RDF/XML capture is empty");
