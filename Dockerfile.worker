@@ -7,6 +7,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY workers/ingestion-worker.mjs ./workers/ingestion-worker.mjs
+COPY workers/alert-state.mjs ./workers/alert-state.mjs
 
 USER node
 CMD ["node", "workers/ingestion-worker.mjs"]
