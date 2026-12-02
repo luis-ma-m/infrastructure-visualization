@@ -11,80 +11,6 @@ import { GET as getRuns } from "../src/app/api/v1/observability/runs/route.ts";
 import { GET as getAlerts } from "../src/app/api/v1/observability/alerts/route.ts";
 import { getPool } from "../src/lib/server/db.ts";
 
-test("PostgreSQL observability APIs enforce source, status and process filters with pagination and redaction", postgresTest, async () => {
-  const client = await pool.connect();
-  const sourceId = `obs-api-${randomUUID()}`;
-  try {
-    await client.query(
-      `INSERT INTO data_sources (id, name, provider, access_kind, polling_interval_seconds, enabled, integration_status)
-       VALUES ($1, 'Observability API fixture', 'CI', 'OPEN_DATA', 300, true, 'ACTIVE')`,
-      [sourceId]
-    );
-    for (let index = 0; index < 2; index += 1) {
-      await client.query(
-        `INSERT INTO source_process_jobs
-          (source_id, process_type, idempotency_key, status, attempts, started_at, finished_at, last_error)
-         VALUES ($1, 'CAPTURE', $2, 'FAILED', 1, now() + make_interval(secs => $3), now(), 'Bearer ci-observability-secret')`,
-        [sourceId, `${sourceId}:failed:${index}`, index]
-      );
-    }
-    await client.query(
-      `INSERT INTO source_process_jobs
-        (source_id, process_type, idempotency_key, status, attempts, started_at, finished_at)
-       VALUES ($1, 'NORMALIZE', $2, 'SUCCEEDED', 1, now(), now())`,
-      [sourceId, `${sourceId}:success`]
-    );
-    await client.query(
-      `INSERT INTO source_alert_states (source_id, alert_type, fingerprint, status, details)
-       VALUES
-         ($1, 'REPEATED_FAILURES', 'api-active-1', 'ACTIVE', '{"consecutiveFailures":3}'),
-         ($1, 'STALE_SOURCE', 'api-active-2', 'ACTIVE', '{"ageSeconds":900}'),
-         ($1, 'PROCESSING_STALLED', 'api-resolved', 'RESOLVED', '{"stalledJobs":1})`,
-      [sourceId]
-    );
-
-    const request = (query) => ({ nextUrl: new URL(`http://localhost/api/v1/observability/${query}`) });
-    const sourceResponse = await getSources(request(`sources?sourceId=${sourceId}&status=DEGRADED&limit=1&offset=0`));
-    assert.equal(sourceResponse.status, 200);
-    const sourceBody = await sourceResponse.json();
-    assert.equal(sourceBody.data.length, 1);
-    assert.equal(sourceBody.data[0].id, sourceId);
-    assert.equal(sourceBody.data[0].status, "DEGRADED");
-    assert.equal(sourceBody.data[0].lastError, "Latest attempt failed; detailed diagnostics are restricted.");
-
-    const runResponse = await getRuns(request(`runs?sourceId=${sourceId}&processType=CAPTURE&status=FAILED&limit=1&offset=1`));
-    assert.equal(runResponse.status, 200);
-    const runBody = await runResponse.json();
-    assert.equal(runBody.data.length, 1);
-    assert.equal(runBody.pagination.total, 2);
-    assert.equal(runBody.pagination.hasMore, false);
-    assert.equal(runBody.data[0].lastError, "Execution failed; detailed diagnostics are restricted.");
-
-    const alertResponse = await getAlerts(request(`alerts?sourceId=${sourceId}&status=ACTIVE&limit=1&offset=1`));
-    assert.equal(alertResponse.status, 200);
-    const alertBody = await alertResponse.json();
-    assert.equal(alertBody.data.length, 1);
-    assert.equal(alertBody.pagination.total, 2);
-    assert.equal(alertBody.data[0].status, "ACTIVE");
-
-    const invalidLimit = await getRuns(request(`runs?sourceId=${sourceId}&limit=1000`));
-    assert.equal(invalidLimit.status, 400);
-
-    const serialized = JSON.stringify({ sourceBody, runBody, alertBody });
-    assert.doesNotMatch(serialized, /ci-observability-secret|payload_bytes|payload_text|payload_json|INGESTION_API_TOKEN|DATABASE_URL/);
-  } finally {
-    await client.query("DELETE FROM source_alert_states WHERE source_id = $1", [sourceId]);
-    await client.query("DELETE FROM source_process_jobs WHERE source_id = $1", [sourceId]);
-    await client.query("DELETE FROM data_sources WHERE id = $1", [sourceId]);
-    client.release();
-  }
-});
-
-after(async () => {
-  if (databaseUrl) await getPool().end();
-});
-
-
 const { Pool } = pg;
 const databaseUrl = process.env.DATABASE_URL;
 const pool = databaseUrl ? new Pool({ connectionString: databaseUrl, max: 4 }) : null;
@@ -259,4 +185,77 @@ test("PostgreSQL observability: source and execution filters paginate determinis
   } finally {
     client.release();
   }
+});
+
+test("PostgreSQL observability APIs enforce source, status and process filters with pagination and redaction", postgresTest, async () => {
+  const client = await pool.connect();
+  const sourceId = `obs-api-${randomUUID()}`;
+  try {
+    await client.query(
+      `INSERT INTO data_sources (id, name, provider, access_kind, polling_interval_seconds, enabled, integration_status)
+       VALUES ($1, 'Observability API fixture', 'CI', 'OPEN_DATA', 300, true, 'ACTIVE')`,
+      [sourceId]
+    );
+    for (let index = 0; index < 2; index += 1) {
+      await client.query(
+        `INSERT INTO source_process_jobs
+          (source_id, process_type, idempotency_key, status, attempts, started_at, finished_at, last_error)
+         VALUES ($1, 'CAPTURE', $2, 'FAILED', 1, now() + make_interval(secs => $3), now(), 'Bearer ci-observability-secret')`,
+        [sourceId, `${sourceId}:failed:${index}`, index]
+      );
+    }
+    await client.query(
+      `INSERT INTO source_process_jobs
+        (source_id, process_type, idempotency_key, status, attempts, started_at, finished_at)
+       VALUES ($1, 'NORMALIZE', $2, 'SUCCEEDED', 1, now(), now())`,
+      [sourceId, `${sourceId}:success`]
+    );
+    await client.query(
+      `INSERT INTO source_alert_states (source_id, alert_type, fingerprint, status, details)
+       VALUES
+         ($1, 'REPEATED_FAILURES', 'api-active-1', 'ACTIVE', '{"consecutiveFailures":3}'),
+         ($1, 'STALE_SOURCE', 'api-active-2', 'ACTIVE', '{"ageSeconds":900}'),
+         ($1, 'PROCESSING_STALLED', 'api-resolved', 'RESOLVED', '{"stalledJobs":1})`,
+      [sourceId]
+    );
+
+    const request = (query) => ({ nextUrl: new URL(`http://localhost/api/v1/observability/${query}`) });
+    const sourceResponse = await getSources(request(`sources?sourceId=${sourceId}&status=DEGRADED&limit=1&offset=0`));
+    assert.equal(sourceResponse.status, 200);
+    const sourceBody = await sourceResponse.json();
+    assert.equal(sourceBody.data.length, 1);
+    assert.equal(sourceBody.data[0].id, sourceId);
+    assert.equal(sourceBody.data[0].status, "DEGRADED");
+    assert.equal(sourceBody.data[0].lastError, "Latest attempt failed; detailed diagnostics are restricted.");
+
+    const runResponse = await getRuns(request(`runs?sourceId=${sourceId}&processType=CAPTURE&status=FAILED&limit=1&offset=1`));
+    assert.equal(runResponse.status, 200);
+    const runBody = await runResponse.json();
+    assert.equal(runBody.data.length, 1);
+    assert.equal(runBody.pagination.total, 2);
+    assert.equal(runBody.pagination.hasMore, false);
+    assert.equal(runBody.data[0].lastError, "Execution failed; detailed diagnostics are restricted.");
+
+    const alertResponse = await getAlerts(request(`alerts?sourceId=${sourceId}&status=ACTIVE&limit=1&offset=1`));
+    assert.equal(alertResponse.status, 200);
+    const alertBody = await alertResponse.json();
+    assert.equal(alertBody.data.length, 1);
+    assert.equal(alertBody.pagination.total, 2);
+    assert.equal(alertBody.data[0].status, "ACTIVE");
+
+    const invalidLimit = await getRuns(request(`runs?sourceId=${sourceId}&limit=1000`));
+    assert.equal(invalidLimit.status, 400);
+
+    const serialized = JSON.stringify({ sourceBody, runBody, alertBody });
+    assert.doesNotMatch(serialized, /ci-observability-secret|payload_bytes|payload_text|payload_json|INGESTION_API_TOKEN|DATABASE_URL/);
+  } finally {
+    await client.query("DELETE FROM source_alert_states WHERE source_id = $1", [sourceId]);
+    await client.query("DELETE FROM source_process_jobs WHERE source_id = $1", [sourceId]);
+    await client.query("DELETE FROM data_sources WHERE id = $1", [sourceId]);
+    client.release();
+  }
+});
+
+after(async () => {
+  if (databaseUrl) await getPool().end();
 });
