@@ -79,6 +79,12 @@ export function RoadIntelligenceApp() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [cameras, setCameras] = useState<TrafficCamera[]>([]);
   const [cameraError, setCameraError] = useState(false);
+  const [cameraCatalogue, setCameraCatalogue] = useState<{
+    latestCaptureAt: string | null;
+    latestProcessedCaptureAt: string | null;
+    pendingCaptures: number;
+    failedCaptures: number;
+  } | null>(null);
   const [showCameras, setShowCameras] = useState(true);
   const [selectedCameraId, setSelectedCameraId] = useState<string | null>(null);
   const [liveEvents, setLiveEvents] = useState<RoadEvent[]>([]);
@@ -135,17 +141,32 @@ export function RoadIntelligenceApp() {
     };
   }, [handleViewportChange]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/v1/cameras?limit=2000", { signal: controller.signal, cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Camera API unavailable");
-        return response.json() as Promise<{ data: TrafficCamera[] }>;
-      })
-      .then((result) => setCameras(result.data ?? []))
-      .catch(() => { if (!controller.signal.aborted) setCameraError(true); });
-    return () => controller.abort();
+  const refreshCameras = useCallback(async () => {
+    try {
+      const response = await fetch("/api/v1/cameras?limit=2000", { cache: "no-store" });
+      if (!response.ok) throw new Error("Camera API unavailable");
+      const result = await response.json() as {
+        data: TrafficCamera[];
+        catalogue?: {
+          latestCaptureAt: string | null;
+          latestProcessedCaptureAt: string | null;
+          pendingCaptures: number;
+          failedCaptures: number;
+        };
+      };
+      setCameras(result.data ?? []);
+      setCameraCatalogue(result.catalogue ?? null);
+      setCameraError(false);
+    } catch {
+      setCameraError(true);
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshCameras();
+    const interval = window.setInterval(() => { void refreshCameras(); }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [refreshCameras]);
 
   const filteredEvents = useMemo(() => liveEvents.filter((event) => {
     const matchesCategory = category === "ALL" || event.category === category;
@@ -188,7 +209,7 @@ export function RoadIntelligenceApp() {
             <button className={`layer-toggle ${showRoads ? "layer-on" : ""}`} onClick={() => setShowRoads(!showRoads)}><span className="layer-swatch road-swatch"/><span>Road network</span><span className="toggle"><i/></span></button>
             <button className={`layer-toggle ${showHeatmap ? "layer-on" : ""}`} onClick={() => setShowHeatmap(!showHeatmap)}><span className="layer-swatch heat-swatch"/><span>Event density</span><span className="toggle"><i/></span></button>
             <button className={`layer-toggle ${showCameras ? "layer-on" : ""}`} onClick={() => setShowCameras(!showCameras)}><span className="layer-swatch" style={{background:"#45c6a5"}}/><span>Traffic cameras</span><span className="toggle"><i/></span></button>
-            <div className="coverage-note"><Camera size={15}/><span>{cameraError ? "Camera catalogue unavailable." : cameras.length ? `${cameras.length.toLocaleString()} cameras imported from the DGT catalogue.` : "No DGT camera catalogue has been imported yet. Camera data is not assumed to be empty."}</span></div>
+            <div className="coverage-note"><Camera size={15}/><span>{cameraError ? "Camera catalogue unavailable." : cameras.length ? `${cameras.length.toLocaleString()} cameras · last processed ${cameraCatalogue?.latestProcessedCaptureAt ? new Date(cameraCatalogue.latestProcessedCaptureAt).toLocaleString() : "not yet processed"} · pending ${cameraCatalogue?.pendingCaptures ?? 0} · failed ${cameraCatalogue?.failedCaptures ?? 0}` : "No DGT camera catalogue has been imported yet. Camera data is not assumed to be empty."}</span></div>
             <div className="coverage-note"><ShieldAlert size={15}/><span>{dataMode === "unavailable" ? "Database query failed. No demo data is substituted." : dataMode === "empty" ? "No matching normalized events in this viewport. This does not indicate safe roads." : "Only persisted normalized events are displayed; missing provider timestamps remain unknown."}</span></div>
           </>}
           {activeNav !== "map" && <div className="section-placeholder"><Activity size={20}/><strong>{navItems.find(n => n.id === activeNav)?.label}</strong><span>This section is part of the MVP foundation and is being built next.</span></div>}
@@ -207,7 +228,7 @@ export function RoadIntelligenceApp() {
 
           {activeNav === "map" ? <div className="map-card">
             <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">PREVIEW</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span><span><i className="legend-dot" style={{background:"#45c6a5"}}/>Camera</span></div></div>
-            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Normalized provider record · observed: {selectedEvent.observedAt ?? "not supplied"} · captured: {selectedEvent.fetchedAt ?? "unknown"} · ingested: {selectedEvent.ingestedAt ?? "unknown"} · parser: {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={15}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized style={{width:"100%",height:150,objectFit:"cover",borderRadius:5,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province code</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Catalogue date</span><strong>{selectedCamera.sourceDate ?? "Not supplied"}</strong></div><div className="detail-demo">Current JPEG snapshot · no image history retained · source date has no declared timezone</div></div>}
+            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Normalized provider record · observed: {selectedEvent.observedAt ?? "not supplied"} · captured: {selectedEvent.fetchedAt ?? "unknown"} · ingested: {selectedEvent.ingestedAt ?? "unknown"} · parser: {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={15}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized onLoad={() => void refreshCameras()} onError={() => void refreshCameras()} style={{width:"100%",height:150,objectFit:"cover",borderRadius:5,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province code</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Catalogue date</span><strong>{selectedCamera.sourceDate ?? "Not supplied"}</strong></div><div className="detail-row"><span>Catalogue presence</span><strong>{selectedCamera.catalogPresenceStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last seen in catalogue</span><strong>{selectedCamera.lastSeenInCatalogAt ? new Date(selectedCamera.lastSeenInCatalogAt).toLocaleString() : "Unknown"}</strong></div><div className="detail-row"><span>Image status</span><strong>{selectedCamera.imageStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last image received</span><strong>{selectedCamera.imageFetchedAt ? new Date(selectedCamera.imageFetchedAt).toLocaleString() : "Not received"}</strong></div><div className="detail-row"><span>Image age</span><strong>{selectedCamera.imageAgeSeconds != null ? `${Math.floor(selectedCamera.imageAgeSeconds / 60)} min ${selectedCamera.imageAgeSeconds % 60} sec` : "Unknown"}</strong></div><div className="detail-demo">{selectedCamera.imageError ?? "Images are requested only for selected cameras and cached for 60 seconds. No bulk frame downloads or image history."}</div></div>}
             </div>
             <div className="map-footer"><span><LocateFixed size={14}/> Global extent · preview centered on Southern Europe</span><span>{filteredEvents.length} normalized events{eventsTruncated ? " · viewport results capped" : ""}{latestProcessedCaptureAt ? ` · last processed capture ${new Date(latestProcessedCaptureAt).toLocaleString()}` : " · no processed capture"} <span className="footer-divider">·</span> {cameras.length} imported cameras</span></div>
           </div> : <SectionPanel activeNav={activeNav}/>}
