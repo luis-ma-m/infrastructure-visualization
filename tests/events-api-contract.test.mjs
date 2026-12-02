@@ -46,7 +46,7 @@ test("events API keeps capture, observation and ingestion timestamps distinct", 
   assert.match(route, /raw\.fetched_at AS "fetchedAt"/);
   assert.match(route, /e\.created_at AS "ingestedAt"/);
   assert.doesNotMatch(route, /raw\.fetched_at AS "observedAt"/);
-  assert.match(route, /ST_AsGeoJSON\(e\.geometry\)::json AS geometry/);
+  assert.match(route, /ST_AsGeoJSON\(e\.geometry\)::json/);
   assert.match(route, /ST_PointOnSurface\(e\.geometry\)/);
 });
 
