@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/server/db";
 import { DgtEtrafficParserV1 } from "@/lib/server/parsers/dgt-ettraffic-v1";
+import { normalizeDgtCameraCapture } from "@/lib/server/normalization/normalize-dgt-camera-capture";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,29 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ra
   );
   if (!raw.rowCount) return NextResponse.json({ error: "Raw record not found." }, { status: 404 });
   const row = raw.rows[0];
-  if (row.source_id !== "dgt-ettraffic") return NextResponse.json({ error: "No parser is registered for this raw record source." }, { status: 409 });
+  if (row.source_id === "dgt-cameras") {
+    try {
+      const result = await normalizeDgtCameraCapture({
+        id: String(row.id),
+        source_id: String(row.source_id),
+        ingestion_run_id: row.ingestion_run_id ? String(row.ingestion_run_id) : null,
+        payload_bytes: row.payload_bytes as Buffer,
+        content_type: String(row.content_type),
+        fetched_at: row.fetched_at as Date,
+        source_updated_at: row.source_updated_at as Date | null
+      });
+      return NextResponse.json(result);
+    } catch (error) {
+      console.error("DGT camera normalization failed", {
+        rawRecordId,
+        errorName: error instanceof Error ? error.name : "UnknownError"
+      });
+      return NextResponse.json({ error: "Camera normalization failed. The immutable raw capture was retained." }, { status: 422 });
+    }
+  }
+  if (row.source_id !== "dgt-ettraffic") {
+    return NextResponse.json({ error: "No parser is registered for this raw record source." }, { status: 409 });
+  }
 
   const parser = new DgtEtrafficParserV1();
   if (!parser.supports(String(row.content_type))) {
