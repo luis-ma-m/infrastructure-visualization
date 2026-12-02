@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker]
+    branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh]
   push:
-    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker]
+    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh]
 permissions:
   contents: read
 jobs:
