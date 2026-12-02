@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     values.push(limit + 1);
     const result = await getPool().query(
       `SELECT external_id AS "externalId", road_name AS "roadName",
-        kilometer_point AS "kilometerPoint", direction, latitude, longitude,
+        kilometer_point::float8 AS "kilometerPoint", direction, latitude, longitude,
         province_code AS "provinceCode", source_date AS "sourceDate",
         '/api/v1/cameras/' || external_id || '/image' AS "imageUrl",
         ST_AsGeoJSON(geometry)::json AS geometry
