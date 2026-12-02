@@ -85,3 +85,16 @@ The parser must not infer pavement defects from traffic disruption messages. Its
 - Geometry, timestamps, categories, severity and status are validated and mapped according to explicit rules.
 - No raw payload is overwritten and no source facts are fabricated.
 - Unit fixtures cover normal, edge and malformed cases.
+
+
+## 9. DGT eTraffic parser v1
+
+The observed DGT eTraffic endpoint returns a Base64 text response whose decoded bytes are XORed with `0x66` before UTF-8 JSON parsing. The raw capture must remain the original encoded response. Decoding happens only in `dgt-ettraffic-json-v1`, after reloading the persisted raw record.
+
+The parser expects `situationsRecords`. It uses provider `id` as the event external ID and preserves `situationId` as a grouping candidate; uniqueness/stability of those identifiers must be rechecked across captures before any stronger identity guarantee. The source's `nivelServicio` is not canonical severity. The source's timezone-naive `fechaInicio` remains in provenance and is not written into a timezone-aware canonical timestamp. Only explicit `estado` values are mapped; absence from a later response never clears an event.
+
+The initial category mapping is intentionally conservative. Unknown combinations remain `UNKNOWN`; no traffic report is mapped to `INFRASTRUCTURE_DEFECT`. Geometry is accepted only for supported GeoJSON geometry types with finite longitude/latitude coordinates in legal ranges. Unsupported or invalid geometry is retained in provenance and excluded from PostGIS geometry.
+
+## 10. DGT camera catalogue
+
+Camera metadata is not modelled as a `RoadEvent`, `RoadObservation` or `RoadSegment`. It is stored in `traffic_cameras`, keyed by provider camera ID, with its source raw-record reference and point geometry. Camera image URLs are validated against the fixed DGT host and numeric ID path. The current JPEG endpoint is a live/current snapshot only; no historical image capture or retention is implemented.
