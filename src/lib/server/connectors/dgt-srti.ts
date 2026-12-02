@@ -17,12 +17,6 @@ function validateEndpoint(value: string): URL {
   return url;
 }
 
-function sourceTimestamp(value: string | null): Date | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
 async function readLimitedBody(response: Response): Promise<Buffer> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error("DGT SRTI response has no readable body");
@@ -100,7 +94,8 @@ export class DgtSrtiConnector implements DataSourceConnector {
       payload,
       contentType,
       fetchedAt,
-      sourceUpdatedAt: sourceTimestamp(lastModified),
+      // HTTP Last-Modified is transport metadata; it is not verified as the provider's source update time.
+      sourceUpdatedAt: null,
       metadata: {
         endpoint: this.endpoint.toString(),
         httpStatus: response.status,
