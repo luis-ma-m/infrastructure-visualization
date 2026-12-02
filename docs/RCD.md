@@ -63,17 +63,20 @@ Componentes:
 - **Analytics Engine:** agregaciones espaciales/temporales, recurrencia, densidad y cobertura.
 - **API Layer:** consultas geográficas y analítica.
 
-Contrato de conector inicial:
+Contrato de adquisición implementado:
 
 ```ts
 interface DataSourceConnector {
-  sourceId: string;
-  fetchLatest(): Promise<RawRecord[]>;
+  readonly sourceId: string;
+  getMetadata(): ConnectorMetadata;
+  fetchLatest(): Promise<RawCapture>; // una respuesta original del proveedor
   healthCheck(): Promise<SourceHealth>;
-  getMetadata(): Promise<SourceMetadata>;
-  backfill?(from: Date, to: Date): Promise<RawRecord[]>;
 }
 ```
+
+`RawCapture` contiene los bytes originales (`Buffer`), content type, fecha de captura, timestamp del proveedor si existe y metadatos de transporte. No contiene eventos normalizados. La ingesta persiste una captura; un parser posterior la procesa desde almacenamiento, sin volver a llamar al proveedor.
+
+El backfill, cuando sea necesario, se modelará como una capacidad opcional separada y no se simulará mediante `fetchLatest()`. El contrato normativo de parser, versionado, geometría, clasificación, timestamps, errores e histórico está en [docs/NORMALIZATION_CONTRACT.md](NORMALIZATION_CONTRACT.md).
 
 ## 4. Modelo canónico
 
