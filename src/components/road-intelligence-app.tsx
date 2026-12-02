@@ -282,7 +282,7 @@ export function RoadIntelligenceApp() {
             <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Normalized provider record · observed: {selectedEvent.observedAt ?? "not supplied"} · captured: {selectedEvent.fetchedAt ?? "unknown"} · ingested: {selectedEvent.ingestedAt ?? "unknown"} · parser: {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={15}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized onLoad={() => void refreshCameras()} onError={() => void refreshCameras()} style={{width:"100%",height:150,objectFit:"cover",borderRadius:5,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province code</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Catalogue date</span><strong>{selectedCamera.sourceDate ?? "Not supplied"}</strong></div><div className="detail-row"><span>Catalogue presence</span><strong>{selectedCamera.catalogPresenceStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last seen in catalogue</span><strong>{selectedCamera.lastSeenInCatalogAt ? new Date(selectedCamera.lastSeenInCatalogAt).toLocaleString() : "Unknown"}</strong></div><div className="detail-row"><span>Image status</span><strong>{selectedCamera.imageStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last image received</span><strong>{selectedCamera.imageFetchedAt ? new Date(selectedCamera.imageFetchedAt).toLocaleString() : "Not received"}</strong></div><div className="detail-row"><span>Image age</span><strong>{selectedCamera.imageAgeSeconds != null ? `${Math.floor(selectedCamera.imageAgeSeconds / 60)} min ${selectedCamera.imageAgeSeconds % 60} sec` : "Unknown"}</strong></div><div className="detail-demo">{selectedCamera.imageError ?? "Images are requested only for selected cameras and cached for 60 seconds. No bulk frame downloads or image history."}</div></div>}
             </div>
             <div className="map-footer"><span><LocateFixed size={14}/> Global extent · preview centered on Southern Europe</span><span>{filteredEvents.length} normalized events{eventsTruncated ? " · viewport results capped" : ""}{latestProcessedCaptureAt ? ` · last processed capture ${new Date(latestProcessedCaptureAt).toLocaleString()}` : " · no processed capture"} <span className="footer-divider">·</span> {cameras.length} imported cameras</span></div>
-          </div> : activeNav === "analytics" ? <AnalyticsPanel/> : <SectionPanel activeNav={activeNav} sources={sourceRegistry} failed={sourceRegistryFailed} />}
+          </div> : activeNav === "analytics" ? <AnalyticsPanel/> : activeNav === "sources" ? <ObservabilityPanel/> : <SectionPanel activeNav={activeNav} sources={sourceRegistry} failed={sourceRegistryFailed} />}
           <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT COMPUTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
         </section>
       </div>
@@ -354,6 +354,204 @@ function AnalyticsPanel() {
     </div>
   </div>;
 }
+
+type ObservabilitySource = {
+  id: string;
+  name: string;
+  provider: string;
+  enabled: boolean;
+  status: "DISABLED" | "HEALTHY" | "DEGRADED" | "FAILED" | "STALE" | "PROCESSING" | "PENDING";
+  frequencySeconds: number | null;
+  lastAttemptAt: string | null;
+  lastCaptureAt: string | null;
+  lastSuccessfulCaptureAt: string | null;
+  lastProcessedCaptureAt: string | null;
+  lastErrorAt: string | null;
+  scheduleEnabled: boolean | null;
+  lastErrorAt: string | null;
+  ageSeconds: number | null;
+  staleAfterSeconds: number | null;
+  consecutiveFailures: number;
+  pendingJobs: number;
+  processingJobs: number;
+  failedJobs: number;
+  bytesReceived24h: number;
+  recordsReceived24h: number;
+  recordsAccepted24h: number;
+  recordsRejected24h: number;
+  duplicates24h: number;
+  errors24h: number;
+  rejectionRate24h: number | null;
+  averageCaptureDurationMs: number | null;
+  averageProcessingDurationMs: number | null;
+  averageCaptureDurationMs: number | null;
+  averageProcessingDurationMs: number | null;
+  lastError: string | null;
+};
+
+type ObservabilityRun = {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  processType: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: string;
+  durationMs: number | null;
+  bytesReceived: number | null;
+  contentHash: string | null;
+  recordsReceived: number;
+  recordsAccepted: number;
+  recordsRejected: number;
+  duplicates: number;
+  errorCount: number;
+  rawRecordId: string | null;
+  attempts: number;
+  lastError: string | null;
+};
+
+type ObservabilityAlert = {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  alertType: string;
+  status: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  occurrences: number;
+  details: Record<string, unknown>;
+};
+
+function formatOperationalAge(seconds: number | null) {
+  if (seconds == null) return "Unknown";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
+}
+
+function ObservabilityPanel() {
+  const [sources, setSources] = useState<ObservabilitySource[]>([]);
+  const [runs, setRuns] = useState<ObservabilityRun[]>([]);
+  const [alerts, setAlerts] = useState<ObservabilityAlert[]>([]);
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [sourceFilter, setSourceFilter] = useState("ALL");
+  const [failed, setFailed] = useState(false);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const sourceParams = new URLSearchParams({ limit: "100" });
+      if (statusFilter !== "ALL") sourceParams.set("status", statusFilter);
+      if (sourceFilter !== "ALL") sourceParams.set("sourceId", sourceFilter);
+      const runParams = new URLSearchParams({ limit: "20" });
+      const alertParams = new URLSearchParams({ status: "ACTIVE", limit: "20" });
+      if (sourceFilter !== "ALL") {
+        runParams.set("sourceId", sourceFilter);
+        alertParams.set("sourceId", sourceFilter);
+      }
+      const [sourceResponse, runResponse, alertResponse] = await Promise.all([
+        fetch(`/api/v1/observability/sources?${sourceParams}`, { cache: "no-store", signal }),
+        fetch(`/api/v1/observability/runs?${runParams}`, { cache: "no-store", signal }),
+        fetch(`/api/v1/observability/alerts?${alertParams}`, { cache: "no-store", signal })
+      ]);
+      if (!sourceResponse.ok || !runResponse.ok || !alertResponse.ok) throw new Error("Observability API unavailable");
+      const [sourcePayload, runPayload, alertPayload] = await Promise.all([
+        sourceResponse.json(), runResponse.json(), alertResponse.json()
+      ]);
+      if (signal?.aborted) return;
+      setSources(sourcePayload.data ?? []);
+      setRuns(runPayload.data ?? []);
+      setAlerts(alertPayload.data ?? []);
+      setFailed(false);
+    } catch {
+      if (!signal?.aborted) setFailed(true);
+    }
+  }, [statusFilter, sourceFilter]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    const interval = window.setInterval(() => { void refresh(); }, 30_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [refresh]);
+
+  if (failed) return <div className="section-card empty-analytics"><Database size={28}/><h2>Observability unavailable</h2><p>The observability APIs could not read the database. A database error is not represented as an empty source list.</p></div>;
+
+  const statusColor: Record<string, string> = {
+    DISABLED: "#758391", HEALTHY: "#39b98a", DEGRADED: "#d9a441",
+    FAILED: "#e56b6f", STALE: "#e28b45", PROCESSING: "#55a9e8", PENDING: "#9b8de0"
+  };
+
+  return <div style={{display:"grid",gap:14}}>
+    <div className="section-card">
+      <div className="card-title"><Database size={16}/> <strong>Source observability</strong><span>REFRESH 30S</span></div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}>
+        <select aria-label="Filter by source status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={{minWidth:170}}>
+          <option value="ALL">All statuses</option>
+          {["DISABLED","HEALTHY","DEGRADED","FAILED","STALE","PROCESSING","PENDING"].map((status) => <option key={status} value={status}>{status}</option>)}
+        </select>
+        <select aria-label="Filter by source" value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)} style={{minWidth:190}}>
+          <option value="ALL">All sources</option>
+          {sources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
+        </select>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:10}}>
+        {sources.map((source) => <div key={source.id} style={{border:"1px solid #263746",borderRadius:7,padding:12,background:"#0d1924",minWidth:0}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}>
+            <strong style={{fontSize:13}}>{source.name}</strong>
+            <span style={{fontSize:10,fontWeight:700,color:statusColor[source.status],border:`1px solid ${statusColor[source.status]}`,borderRadius:20,padding:"3px 7px"}}>{source.status}</span>
+          </div>
+          <div style={{fontSize:11,color:"#8fa1b2",marginTop:4}}>{source.provider} · {source.id}</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:12,fontSize:11}}>
+            <div><span style={{color:"#8294a5"}}>Frequency</span><strong style={{display:"block",marginTop:2}}>{source.frequencySeconds ? `${Math.round(source.frequencySeconds / 60)} min` : "Not configured"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Data age</span><strong style={{display:"block",marginTop:2}}>{formatOperationalAge(source.ageSeconds)}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last attempt</span><strong style={{display:"block",marginTop:2}}>{source.lastAttemptAt ? new Date(source.lastAttemptAt).toLocaleString() : "Never"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last successful capture</span><strong style={{display:"block",marginTop:2}}>{source.lastSuccessfulCaptureAt ? new Date(source.lastSuccessfulCaptureAt).toLocaleString() : "Never"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last processed</span><strong style={{display:"block",marginTop:2}}>{source.lastProcessedCaptureAt ? new Date(source.lastProcessedCaptureAt).toLocaleString() : "Never"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Last error</span><strong style={{display:"block",marginTop:2}}>{source.lastErrorAt ? new Date(source.lastErrorAt).toLocaleString() : "None recorded"}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Failures in a row</span><strong style={{display:"block",marginTop:2}}>{source.consecutiveFailures}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Queue</span><strong style={{display:"block",marginTop:2}}>{source.pendingJobs} pending · {source.processingJobs} running</strong></div>
+            <div><span style={{color:"#8294a5"}}>Accepted / rejected (24h)</span><strong style={{display:"block",marginTop:2}}>{source.recordsAccepted24h} / {source.recordsRejected24h}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Rejected rate (24h)</span><strong style={{display:"block",marginTop:2}}>{source.rejectionRate24h == null ? "—" : `${(source.rejectionRate24h * 100).toFixed(1)}%`}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Bytes received (24h)</span><strong style={{display:"block",marginTop:2}}>{(source.bytesReceived24h / 1024 / 1024).toFixed(2)} MiB</strong></div>
+            <div><span style={{color:"#8294a5"}}>Duplicates / errors (24h)</span><strong style={{display:"block",marginTop:2}}>{source.duplicates24h} / {source.errors24h}</strong></div>
+            <div><span style={{color:"#8294a5"}}>Avg capture / parse</span><strong style={{display:"block",marginTop:2}}>{source.averageCaptureDurationMs == null ? "—" : `${(source.averageCaptureDurationMs / 1000).toFixed(1)}s`} / {source.averageProcessingDurationMs == null ? "—" : `${(source.averageProcessingDurationMs / 1000).toFixed(1)}s`}</strong></div>
+          </div>
+          {source.lastError && <div style={{marginTop:10,padding:8,borderRadius:5,background:"#2b1d22",color:"#f0a0a0",fontSize:11,overflowWrap:"anywhere"}}>{source.lastError}</div>}
+        </div>)}
+        {sources.length === 0 && <div style={{fontSize:12,color:"#8fa1b2",padding:12}}>No sources match the selected filters. This is not a road-safety assessment.</div>}
+      </div>
+    </div>
+
+    <div className="section-card">
+      <div className="card-title"><AlertTriangle size={16}/> <strong>Active alerts</strong><span>{alerts.length} ACTIVE</span></div>
+      {alerts.length ? <div style={{display:"grid",gap:8,marginTop:10}}>
+        {alerts.map((alert) => <div key={alert.id} style={{display:"flex",justifyContent:"space-between",gap:10,borderBottom:"1px solid #263746",padding:"7px 0",fontSize:11}}>
+          <div><strong>{alert.alertType.replaceAll("_"," ")}</strong><div style={{color:"#8fa1b2",marginTop:3}}>{alert.sourceName} · first seen {new Date(alert.firstSeenAt).toLocaleString()}</div></div>
+          <span style={{color:"#e5a15b",whiteSpace:"nowrap"}}>{alert.occurrences} detections</span>
+        </div>)}
+      </div> : <p style={{fontSize:12,color:"#8fa1b2",marginTop:10}}>No active alerts. Alert notifications are not configured; active/resolved states are persisted and deduplicated.</p>}
+    </div>
+
+    <div className="section-card">
+      <div className="card-title"><Activity size={16}/> <strong>Execution history</strong><span>LAST 20</span></div>
+      <div style={{display:"grid",gap:7,marginTop:10}}>
+        {runs.map((run) => <div key={run.id} style={{display:"grid",gridTemplateColumns:"minmax(120px,1.2fr) minmax(70px,.7fr) minmax(90px,.8fr) minmax(90px,.8fr)",gap:8,borderBottom:"1px solid #263746",padding:"7px 0",fontSize:10}}>
+          <div><strong>{run.sourceName}</strong><div style={{color:"#8294a5"}}>{run.processType} · {new Date(run.startedAt).toLocaleString()}</div></div>
+          <div>{run.status}</div>
+          <div>{run.recordsAccepted}/{run.recordsReceived} accepted</div>
+          <div>{run.durationMs == null ? "—" : `${(run.durationMs / 1000).toFixed(1)}s`}</div>
+        </div>)}
+        {runs.length === 0 && <div style={{fontSize:12,color:"#8fa1b2"}}>No executions recorded yet.</div>}
+      </div>
+    </div>
+  </div>;
+}
+
+
 function Metric({icon,label,value,delta,tone}: {icon: React.ReactNode;label:string;value:string;delta:string;tone:string}) {
   return <div className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-delta">{delta}</div></div>;
 }
