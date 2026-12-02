@@ -66,14 +66,27 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
     if (!raw.rowCount) throw new Error("Persisted DGT camera capture could not be reloaded");
     const row = raw.rows[0];
     const parser = new DgtCameraCatalogParserV1();
-    const parsed = await parser.parse({
-      rawRecordId: String(row.id),
-      sourceId: String(row.source_id),
-      payload: row.payload_bytes as Buffer,
-      contentType: String(row.content_type),
-      fetchedAt: new Date(row.fetched_at),
-      sourceUpdatedAt: row.source_updated_at ? new Date(row.source_updated_at) : null
-    });
+    let parsed;
+    try {
+      parsed = await parser.parse({
+        rawRecordId: String(row.id),
+        sourceId: String(row.source_id),
+        payload: row.payload_bytes as Buffer,
+        contentType: String(row.content_type),
+        fetchedAt: new Date(row.fetched_at),
+        sourceUpdatedAt: row.source_updated_at ? new Date(row.source_updated_at) : null
+      });
+    } catch (error) {
+      await getPool().query(
+        "UPDATE raw_records SET processing_status = 'FAILED', processing_error = $2, parser_version = $3 WHERE id = $1",
+        [result.rawRecordId, error instanceof Error ? error.message.slice(0, 1000) : "Camera parser failed", parser.parserVersion]
+      );
+      await getPool().query(
+        "UPDATE ingestion_runs SET status = 'FAILED', finished_at = now(), error_message = $2 WHERE id = $1",
+        [result.runId, "DGT camera catalogue normalization failed"]
+      );
+      throw error;
+    }
 
     const client = await getPool().connect();
     let inserted = 0;
