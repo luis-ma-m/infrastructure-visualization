@@ -99,6 +99,7 @@ export async function GET(request: NextRequest) {
       const received = Number(row.recordsReceived24h ?? 0);
       return {
         ...row,
+        lastSuccessfulCaptureAt: row.lastCaptureAt,
         status,
         consecutiveFailures,
         lastAttemptAt: lastAttemptAt == null ? null : new Date(lastAttemptAt).toISOString(),
