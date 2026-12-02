@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dtx="http://cef.uv.es/lodroadtran18/def/transporte/dtx_srti#" xmlns:geo="http://www.w3.org/2003/01/geo/wgs84_pos#" xmlns:geosparql="http://www.opengis.net/ont/geosparql#" xmlns:time="http://www.w3.org/2006/time#">
+ <rdf:Description rdf:about="https://example.invalid/situation/1"><dtx:hasSituationRecord rdf:resource="https://example.invalid/SituationRecord/accident-1"/></rdf:Description>
+ <rdf:Description rdf:about="https://example.invalid/SituationRecord/accident-1">
+  <rdf:type rdf:resource="http://cef.uv.es/lodroadtran18/def/transporte/dtx_srti#Accident"/>
+  <dtx:situationRecordVersion>3</dtx:situationRecordVersion>
+  <dtx:situationRecordCreationTime>2026-12-02T09:00:00Z</dtx:situationRecordCreationTime>
+  <dtx:situationRecordVersionTime>2026-12-02T09:05:00+01:00</dtx:situationRecordVersionTime>
+  <dtx:generalPublicComment>Accidente en calzada</dtx:generalPublicComment>
+  <dtx:severity rdf:resource="https://example.invalid/severity/high"/>
+  <dtx:hasValidity rdf:resource="#validity-1"/>
+  <dtx:hasLocationReference rdf:resource="#location-1"/>
+  <geosparql:hasGeometry rdf:resource="#geometry-1"/>
+ </rdf:Description>
+ <rdf:Description rdf:about="#validity-1"><dtx:hasValidityStatus rdf:resource="http://example.invalid/validity/active"/><dtx:validityTimeSpecification rdf:resource="#period-1"/></rdf:Description>
+ <rdf:Description rdf:about="#period-1"><time:hasBeginning rdf:resource="#begin-1"/><time:hasEnd rdf:resource="#end-1"/></rdf:Description>
+ <rdf:Description rdf:about="#begin-1"><time:inXSDDateTime>2026-12-02T08:55:00Z</time:inXSDDateTime></rdf:Description>
+ <rdf:Description rdf:about="#end-1"><time:inXSDDateTime>2026-12-02T10:00:00Z</time:inXSDDateTime></rdf:Description>
+ <rdf:Description rdf:about="#location-1"><dtx:hasPointAlongLinearElement rdf:resource="#point-1"/></rdf:Description>
+ <rdf:Description rdf:about="#point-1"><dtx:hasLinearElement rdf:resource="#road-1"/></rdf:Description>
+ <rdf:Description rdf:about="#road-1"><dtx:roadNumber>A-7</dtx:roadNumber></rdf:Description>
+ <rdf:Description rdf:about="#geometry-1"><geosparql:asWKT rdf:datatype="http://www.opengis.net/ont/geosparql#wktLiteral">POINT(-3.7038 40.4168)</geosparql:asWKT></rdf:Description>
+ <dtx:UnknownSituationRecord rdf:about="https://example.invalid/SituationRecord/unknown-1"><dtx:situationRecordVersion>1</dtx:situationRecordVersion><dtx:hasLocationReference rdf:resource="#location-unknown"/></dtx:UnknownSituationRecord>
+ <rdf:Description rdf:about="#location-unknown"><dtx:hasTpegPointLocation rdf:resource="#tpeg-1"/></rdf:Description>
+ <rdf:Description rdf:about="#tpeg-1"><dtx:hasTpegPoint rdf:resource="#tpeg-point-1"/></rdf:Description>
+ <rdf:Description rdf:about="#tpeg-point-1"><dtx:hasPointCoordinates rdf:resource="#coordinates-1"/></rdf:Description>
+ <rdf:Description rdf:about="#coordinates-1"><geo:lon>-4.4214</geo:lon><geo:lat>36.7213</geo:lat></rdf:Description>
+</rdf:RDF>

@@ -69,7 +69,7 @@ SET enabled = true, next_run_at = now(), updated_at = now()
 WHERE source_id = 'dgt-srti' AND process_type = 'CAPTURE';
 ```
 
-DGT SRTI must remain disabled until its RDF/DATEX II parser is implemented and tested. DGT cameras and eTraffic also remain disabled until their terms of use are reviewed and the respective normalization/image workflows are validated.
+DGT SRTI now has a versioned RDF/DATEX II parser and the worker enqueues normalization after capture. Keep SRTI disabled until a first real raw capture has been inspected against the published ontology and the DGT terms have been checked. DGT cameras and eTraffic also remain disabled until their terms of use are reviewed and the respective normalization/image workflows are validated.
 
 ## Stop and recovery
 
@@ -82,7 +82,7 @@ DGT SRTI must remain disabled until its RDF/DATEX II parser is implemented and t
 
 ## Current limitations
 
-- The DGT SRTI parser is not yet implemented. The worker infrastructure intentionally does not auto-enable SRTI.
+- The DGT SRTI parser is implemented as dgt-srti-rdf-v1 and covered by ontology-shaped synthetic tests; no live capture has yet been validated. The worker can enqueue SRTI normalization, but its source and schedule intentionally remain disabled.
 - The current camera ingestion endpoint still captures and normalizes the catalogue in one request; it must be split before claiming fully independent camera normalization.
 - eTraffic normalization is supported by the existing raw-record endpoint, but its source schedule remains disabled pending licence review.
 - This worker is an independently deployable process; it is not deployed by Vercel automatically. A persistent host/container platform must run at least one replica.

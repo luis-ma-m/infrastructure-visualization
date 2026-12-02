@@ -54,31 +54,44 @@ A successful health response confirms connectivity and the PostGIS extension. It
 
 The initial source rows are metadata seeds only. All are disabled and marked planned. License and redistribution fields must be reviewed before ingestion or commercial use.
 
-## Manual DGT SRTI raw capture
+## Manual DGT SRTI capture and normalization
 
-The first connector is deliberately limited to capturing and preserving the provider response. It does **not** yet parse RDF into normalized `road_events`; successful captures remain in `raw_records` with `processing_status = 'PENDING'`. They therefore do not appear as event markers in the map until the parser/normalization stage is implemented.
+The DGT SRTI connector captures and preserves the exact RDF/XML response. Parser dgt-srti-rdf-v1 then reads the persisted capture offline and writes canonical road_events plus append-only road_event_history. It never fetches the provider itself.
 
-1. Configure a long random `INGESTION_API_TOKEN` in the server environment. Never expose it through a `NEXT_PUBLIC_*` variable.
-2. Confirm the DGT source metadata and license terms, then explicitly enable the source in the database:
+1. Configure a long random INGESTION_API_TOKEN in the server environment. Never expose it through a NEXT_PUBLIC_* variable.
+2. Confirm current DGT terms and source metadata. Keep the source disabled until a first live capture has been reviewed.
+3. For a controlled operator test, enable only the source row:
 
 ```sql
 UPDATE data_sources SET enabled = true, updated_at = now() WHERE id = 'dgt-srti';
 ```
 
-3. Trigger one capture from a trusted operator environment:
+4. Trigger one capture from a trusted operator environment:
 
 ```bash
 curl -X POST \
   -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  -H "Idempotency-Key: srti-manual-$(date +%s)" \
   https://YOUR_HOST/api/v1/ingestion/sources/dgt-srti/run
 ```
 
-The endpoint is authenticated and only registered for `dgt-srti`. The connector allows HTTPS to the exact DGT Infocar RDF path, rejects redirects, accepts RDF/XML media types, enforces a 20 MiB payload limit and a 20-second request timeout. Each successful request stores the exact response bytes, SHA-256, media type, fetch timestamp and optional HTTP Last-Modified/ETag metadata. Repeated captures are retained even when their hashes match.
+5. Take the returned rawRecordId and normalize the immutable capture:
 
-The connector's metadata follows the DGT SRTI listing in the National Access Point: RDF/Linked Data DATEX II, Spain excluding Catalonia and the Basque Country, an advertised refresh interval of up to five minutes, and Creative Commons Attribution listed as the license. Check the current DGT legal terms and the exact license version before redistribution or commercial use. The NAP's publication of a resource does not guarantee that the endpoint is reachable at every moment.
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/normalization/raw-records/RAW_RECORD_UUID/run
+```
 
-No scheduled polling is enabled by this change. Run the endpoint manually until retry policy, operational monitoring and normalization are ready.
+The parser recognizes RDF SituationRecord resources linked from Situation subjects, preserves source type/version/severity/status and comments in provenance, reads GeoSPARQL WKT, and falls back to WGS84 TPEG point coordinates when no WKT geometry is supplied. It accepts WKT without a CRS declaration or explicitly marked CRS84/EPSG:4326 only. It does not transform unknown coordinate systems.
 
+Canonical category mapping is deliberately narrow: Accident, Roadworks, GeneralObstruction, AbnormalTraffic, WeatherRelatedRoadConditions, PoorEnvironmentConditions and RoadSurfaceCondition. All other source classes remain UNKNOWN. Only explicit active and planned validity statuses are mapped; other values remain UNKNOWN. The parser requires explicit timezone offsets before converting source timestamps to UTC. Validity start/end, record creation time and record version time remain separate fields.
+
+Records without usable geometry are retained in the event API but do not appear as point markers on the map. Missing records in later captures never imply that an event has cleared. No road-surface or infrastructure-defect claim is inferred from a traffic event.
+
+Automated parser tests currently use an ontology-shaped synthetic fixture derived from the published NAP SPARQL model. They validate parser mechanics, not the current live endpoint payload. Before scheduled production activation, inspect at least one real immutable capture, verify all actual RDF structures and coordinate reference systems, and check the DGT legal terms. The NAP describes an update interval of up to five minutes and Creative Commons Attribution, but points users to DGT's legal notice for terms. The feed covers Spain excluding Catalonia and the Basque Country.
+
+No SRTI schedule is enabled by this implementation.
 
 ## DGT eTraffic incidents and cameras
 
