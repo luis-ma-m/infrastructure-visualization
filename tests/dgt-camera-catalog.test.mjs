@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DgtCameraCatalogParserV1 } from "../src/lib/server/parsers/dgt-cameras-v1.ts";
+
+const parser = new DgtCameraCatalogParserV1();
+
+async function parseFixture(name) {
+  const payload = await readFile(new URL(`./fixtures/${name}`, import.meta.url));
+  return parser.parse({
+    rawRecordId: "00000000-0000-4000-8000-000000000001",
+    sourceId: "dgt-cameras",
+    payload,
+    contentType: "application/json",
+    fetchedAt: new Date("2026-12-02T10:20:00Z"),
+    sourceUpdatedAt: null
+  });
+}
+
+test("camera parser accepts catalogue records and preserves source fields", async () => {
+  const result = await parseFixture("dgt-camera-catalog-synthetic.json");
+  assert.equal(result.sourceItemCount, 2);
+  assert.equal(result.records.length, 2);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.records[0].latitude, 42.0676);
+  assert.equal(result.records[0].longitude, -4.2227);
+  assert.equal(result.records[0].imageExternalId, "301");
+  assert.equal(result.records[0].sourceDate, "2026-12-02T10:15:00");
+  assert.equal(result.records[1].imageExternalId, "63");
+});
+
+test("camera parser rejects empty catalogues rather than marking all cameras absent", async () => {
+  await assert.rejects(
+    () => parseFixture("dgt-camera-catalog-empty.json"),
+    /zero cameras/
+  );
+});
+
+test("camera parser rejects unapproved image hosts and invalid coordinates", async () => {
+  const payload = Buffer.from(JSON.stringify({
+    camaras: [
+      { id: "64", latitud: "91", longitud: "0", imagen: "https://etraffic.dgt.es/camarasEtraffic/64.jpg" },
+      { id: "65", latitud: "40", longitud: "-3", imagen: "https://evil.example/65.jpg" }
+    ]
+  }));
+  const result = await parser.parse({
+    rawRecordId: "00000000-0000-4000-8000-000000000002",
+    sourceId: "dgt-cameras",
+    payload,
+    contentType: "application/json",
+    fetchedAt: new Date(),
+    sourceUpdatedAt: null
+  });
+  assert.equal(result.records.length, 0);
+  assert.equal(result.rejected.length, 2);
+});
+
+test("camera parser rejects duplicate external identifiers", async () => {
+  const payload = Buffer.from(JSON.stringify({
+    camaras: [
+      { id: "66", latitud: "40", longitud: "-3" },
+      { id: "66", latitud: "41", longitud: "-4" }
+    ]
+  }));
+  const result = await parser.parse({
+    rawRecordId: "00000000-0000-4000-8000-000000000003",
+    sourceId: "dgt-cameras",
+    payload,
+    contentType: "application/json",
+    fetchedAt: new Date(),
+    sourceUpdatedAt: null
+  });
+  assert.equal(result.records.length, 1);
+  assert.equal(result.rejected[0]?.code, "DUPLICATE_CAMERA_ID");
+});
+
+test("camera catalogue normalization never deletes cameras", async () => {
+  const normalizer = await readFile(new URL("../src/lib/server/normalization/normalize-dgt-camera-capture.ts", import.meta.url), "utf8");
+  assert.match(normalizer, /catalog_presence_status = 'NOT_SEEN'/);
+  assert.doesNotMatch(normalizer, /DELETE FROM traffic_cameras/i);
+  assert.match(normalizer, /parsed\.rejected\.length === 0/);
+  assert.match(normalizer, /parsed\.sourceItemCount > 0/);
+});
