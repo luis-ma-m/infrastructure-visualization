@@ -9,7 +9,7 @@ const CACHE_CONTROL = "public, max-age=60, s-maxage=60, stale-while-revalidate=1
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const FRESH_METADATA_SECONDS = 60;
 
-function notModified(headers: HeadersInit = {}) {
+function notModified(headers: Record<string, string> = {}) {
   return new Response(null, { status: 304, headers: { "cache-control": CACHE_CONTROL, ...headers } });
 }
 
