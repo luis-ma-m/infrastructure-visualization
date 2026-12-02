@@ -50,11 +50,11 @@ test("observability routes are bounded and do not select raw payloads or credent
   ]);
   assert.match(sources, /limit must be an integer/);
   assert.match(sources, /sourceStaleAfterSeconds/);
-  assert.match(runs, /LIMIT \$\{values\.length \+ 1\} OFFSET/);
+  assert.match(runs, /LIMIT \\$\\$\\{values\\.length \\+ 1\\} OFFSET/);
   assert.match(runs, /runs\.source_id = \$/);
   assert.match(runs, /runs\.process_type = \$/);
   assert.match(alerts, /status must be ACTIVE, RESOLVED or ALL/);
-  assert.match(alerts, /LIMIT \$\{values\.length \+ 1\} OFFSET/);
+  assert.match(alerts, /LIMIT \\$\\$\\{values\\.length \\+ 1\\} OFFSET/);
   for (const route of [sources, runs, alerts]) {
     assert.doesNotMatch(route, /payload_bytes|payload_text|payload_json|INGESTION_API_TOKEN|DATABASE_URL/);
   }
