@@ -42,9 +42,11 @@ export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
       throw new Error("DGT camera catalogue does not contain a camaras array");
     }
     const items = (document as { camaras: unknown[] }).camaras;
+    if (items.length === 0) throw new Error("DGT camera catalogue contains zero cameras; refusing to interpret an empty response as a complete catalogue");
     const records: DgtCamera[] = [];
     const rejected: ParseResult<DgtCamera>["rejected"] = [];
     const warnings: ParseResult<DgtCamera>["warnings"] = [];
+    const seenIds = new Set<string>();
     for (const [index, item] of items.entries()) {
       if (!item || typeof item !== "object") {
         rejected.push({ code: "INVALID_CAMERA", message: "Camera item is not an object" });
@@ -59,6 +61,11 @@ export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
         rejected.push({ code: "INVALID_CAMERA_ID", message: "Camera id must be an integer greater than or equal to 2" });
         continue;
       }
+      if (seenIds.has(externalId)) {
+        rejected.push({ sourceItemId: externalId, code: "DUPLICATE_CAMERA_ID", message: "Duplicate camera id in the same catalogue capture" });
+        continue;
+      }
+      seenIds.add(externalId);
       if (latitude === null || longitude === null || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
         rejected.push({ sourceItemId: externalId, code: "INVALID_COORDINATES", message: "Camera coordinates are missing or outside latitude/longitude bounds" });
         continue;
