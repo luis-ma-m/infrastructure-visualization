@@ -216,7 +216,7 @@ async function executeCapture(job, leaseSignal) {
     throw new Error("Ingestion endpoint did not return a persisted raw capture reference and SHA-256 hash");
   }
 
-  if (job.source_id === "dgt-ettraffic" && result.processing === "PENDING_NORMALIZATION") {
+  if (["dgt-ettraffic", "dgt-cameras"].includes(job.source_id) && result.processing === "PENDING_NORMALIZATION") {
     const rawRecordId = capture.rawRecordId;
     await pool.query(`
       INSERT INTO source_process_jobs
