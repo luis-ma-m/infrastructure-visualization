@@ -9,7 +9,7 @@ import {
   Menu, RadioTower, Search, Settings2, ShieldAlert, Signal, X
 } from "lucide-react";
 import { sources } from "@/lib/demo-data";
-import type { RoadEvent, RoadSegmentFeatureCollection, TrafficCamera } from "@/lib/types";
+import type { DataSource, RoadEvent, RoadSegmentFeatureCollection, SourceKind, SourceStatus, TrafficCamera } from "@/lib/types";
 
 const RoadMap = dynamic(() => import("./road-map").then((m) => m.RoadMap), {
   ssr: false,
@@ -68,6 +68,36 @@ function mapApiEvent(row: Record<string, unknown>): RoadEvent {
   };
 }
 
+function mapSource(row: Record<string, unknown>): DataSource {
+  const accessKind = String(row.accessKind ?? "EXPERIMENTAL");
+  const kindMap: Record<string, SourceKind> = {
+    OPEN_DATA: "Open data", FREE_API: "Free API", COMMERCIAL_API: "Commercial API",
+    RESTRICTED_ACCESS: "Restricted access", EXPERIMENTAL: "Experimental"
+  };
+  const integrationStatus = String(row.status ?? "PLANNED");
+  const statusMap: Record<string, SourceStatus> = {
+    ACTIVE: "connected", DEGRADED: "degraded", RESTRICTED: "restricted",
+    EXPERIMENTAL: "experimental", PLANNED: "planned", DISABLED: "planned"
+  };
+  const categories = Array.isArray(row.categories) ? row.categories.map(String) : [];
+  const coverage = typeof row.coverage === "string" && row.coverage ? row.coverage : "Coverage not specified";
+  const format = typeof row.format === "string" ? row.format : "Format not specified";
+  const license = typeof row.license === "string" ? row.license : "License not reviewed";
+  return {
+    id: String(row.id),
+    name: String(row.name ?? row.id),
+    provider: String(row.provider ?? "Unknown provider"),
+    coverage,
+    kind: kindMap[accessKind] ?? "Experimental",
+    categories,
+    status: statusMap[integrationStatus] ?? "planned",
+    lastUpdated: typeof row.lastSuccessAt === "string" ? row.lastSuccessAt : undefined,
+    lastError: typeof row.lastError === "string" ? row.lastError : null,
+    description: `${format} · ${license}`
+  };
+}
+
+
 export function RoadIntelligenceApp() {
   const [activeNav, setActiveNav] = useState<(typeof navItems)[number]["id"]>("map");
   const [selected, setSelected] = useState<string | null>(null);
@@ -79,12 +109,6 @@ export function RoadIntelligenceApp() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [cameras, setCameras] = useState<TrafficCamera[]>([]);
   const [cameraError, setCameraError] = useState(false);
-  const [cameraCatalogue, setCameraCatalogue] = useState<{
-    latestCaptureAt: string | null;
-    latestProcessedCaptureAt: string | null;
-    pendingCaptures: number;
-    failedCaptures: number;
-  } | null>(null);
   const [showCameras, setShowCameras] = useState(true);
   const [selectedCameraId, setSelectedCameraId] = useState<string | null>(null);
   const [liveEvents, setLiveEvents] = useState<RoadEvent[]>([]);
@@ -94,6 +118,8 @@ export function RoadIntelligenceApp() {
   const [eventsTruncated, setEventsTruncated] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const lastBboxRef = useRef<string | null>(null);
+  const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>([]);
+  const [sourceRegistryFailed, setSourceRegistryFailed] = useState(false);
 
 
   const handleViewportChange = useCallback(async (bbox: string) => {
@@ -132,6 +158,25 @@ export function RoadIntelligenceApp() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/v1/sources", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Source registry unavailable");
+        return response.json() as Promise<{ data?: Record<string, unknown>[] }>;
+      })
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          setSourceRegistry((payload.data ?? []).map(mapSource));
+          setSourceRegistryFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSourceRegistryFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     const interval = window.setInterval(() => {
       if (lastBboxRef.current) void handleViewportChange(lastBboxRef.current);
     }, 60_000);
@@ -141,32 +186,17 @@ export function RoadIntelligenceApp() {
     };
   }, [handleViewportChange]);
 
-  const refreshCameras = useCallback(async () => {
-    try {
-      const response = await fetch("/api/v1/cameras?limit=2000", { cache: "no-store" });
-      if (!response.ok) throw new Error("Camera API unavailable");
-      const result = await response.json() as {
-        data: TrafficCamera[];
-        catalogue?: {
-          latestCaptureAt: string | null;
-          latestProcessedCaptureAt: string | null;
-          pendingCaptures: number;
-          failedCaptures: number;
-        };
-      };
-      setCameras(result.data ?? []);
-      setCameraCatalogue(result.catalogue ?? null);
-      setCameraError(false);
-    } catch {
-      setCameraError(true);
-    }
-  }, []);
-
   useEffect(() => {
-    void refreshCameras();
-    const interval = window.setInterval(() => { void refreshCameras(); }, 60_000);
-    return () => window.clearInterval(interval);
-  }, [refreshCameras]);
+    const controller = new AbortController();
+    fetch("/api/v1/cameras?limit=2000", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Camera API unavailable");
+        return response.json() as Promise<{ data: TrafficCamera[] }>;
+      })
+      .then((result) => setCameras(result.data ?? []))
+      .catch(() => { if (!controller.signal.aborted) setCameraError(true); });
+    return () => controller.abort();
+  }, []);
 
   const filteredEvents = useMemo(() => liveEvents.filter((event) => {
     const matchesCategory = category === "ALL" || event.category === category;
@@ -209,7 +239,7 @@ export function RoadIntelligenceApp() {
             <button className={`layer-toggle ${showRoads ? "layer-on" : ""}`} onClick={() => setShowRoads(!showRoads)}><span className="layer-swatch road-swatch"/><span>Road network</span><span className="toggle"><i/></span></button>
             <button className={`layer-toggle ${showHeatmap ? "layer-on" : ""}`} onClick={() => setShowHeatmap(!showHeatmap)}><span className="layer-swatch heat-swatch"/><span>Event density</span><span className="toggle"><i/></span></button>
             <button className={`layer-toggle ${showCameras ? "layer-on" : ""}`} onClick={() => setShowCameras(!showCameras)}><span className="layer-swatch" style={{background:"#45c6a5"}}/><span>Traffic cameras</span><span className="toggle"><i/></span></button>
-            <div className="coverage-note"><Camera size={15}/><span>{cameraError ? "Camera catalogue unavailable." : cameras.length ? `${cameras.length.toLocaleString()} cameras · last processed ${cameraCatalogue?.latestProcessedCaptureAt ? new Date(cameraCatalogue.latestProcessedCaptureAt).toLocaleString() : "not yet processed"} · pending ${cameraCatalogue?.pendingCaptures ?? 0} · failed ${cameraCatalogue?.failedCaptures ?? 0}` : "No DGT camera catalogue has been imported yet. Camera data is not assumed to be empty."}</span></div>
+            <div className="coverage-note"><Camera size={15}/><span>{cameraError ? "Camera catalogue unavailable." : cameras.length ? `${cameras.length.toLocaleString()} cameras imported from the DGT catalogue.` : "No DGT camera catalogue has been imported yet. Camera data is not assumed to be empty."}</span></div>
             <div className="coverage-note"><ShieldAlert size={15}/><span>{dataMode === "unavailable" ? "Database query failed. No demo data is substituted." : dataMode === "empty" ? "No matching normalized events in this viewport. This does not indicate safe roads." : "Only persisted normalized events are displayed; missing provider timestamps remain unknown."}</span></div>
           </>}
           {activeNav !== "map" && <div className="section-placeholder"><Activity size={20}/><strong>{navItems.find(n => n.id === activeNav)?.label}</strong><span>This section is part of the MVP foundation and is being built next.</span></div>}
@@ -228,23 +258,83 @@ export function RoadIntelligenceApp() {
 
           {activeNav === "map" ? <div className="map-card">
             <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">PREVIEW</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span><span><i className="legend-dot" style={{background:"#45c6a5"}}/>Camera</span></div></div>
-            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Normalized provider record · observed: {selectedEvent.observedAt ?? "not supplied"} · captured: {selectedEvent.fetchedAt ?? "unknown"} · ingested: {selectedEvent.ingestedAt ?? "unknown"} · parser: {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={15}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized onLoad={() => void refreshCameras()} onError={() => void refreshCameras()} style={{width:"100%",height:150,objectFit:"cover",borderRadius:5,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province code</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Catalogue date</span><strong>{selectedCamera.sourceDate ?? "Not supplied"}</strong></div><div className="detail-row"><span>Catalogue presence</span><strong>{selectedCamera.catalogPresenceStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last seen in catalogue</span><strong>{selectedCamera.lastSeenInCatalogAt ? new Date(selectedCamera.lastSeenInCatalogAt).toLocaleString() : "Unknown"}</strong></div><div className="detail-row"><span>Image status</span><strong>{selectedCamera.imageStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last image received</span><strong>{selectedCamera.imageFetchedAt ? new Date(selectedCamera.imageFetchedAt).toLocaleString() : "Not received"}</strong></div><div className="detail-row"><span>Image age</span><strong>{selectedCamera.imageAgeSeconds != null ? `${Math.floor(selectedCamera.imageAgeSeconds / 60)} min ${selectedCamera.imageAgeSeconds % 60} sec` : "Unknown"}</strong></div><div className="detail-demo">{selectedCamera.imageError ?? "Images are requested only for selected cameras and cached for 60 seconds. No bulk frame downloads or image history."}</div></div>}
+            <div className="map-content"><RoadMap events={filteredEvents} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Normalized provider record · observed: {selectedEvent.observedAt ?? "not supplied"} · captured: {selectedEvent.fetchedAt ?? "unknown"} · ingested: {selectedEvent.ingestedAt ?? "unknown"} · parser: {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={15}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized style={{width:"100%",height:150,objectFit:"cover",borderRadius:5,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province code</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Catalogue date</span><strong>{selectedCamera.sourceDate ?? "Not supplied"}</strong></div><div className="detail-demo">Current JPEG snapshot · no image history retained · source date has no declared timezone</div></div>}
             </div>
             <div className="map-footer"><span><LocateFixed size={14}/> Global extent · preview centered on Southern Europe</span><span>{filteredEvents.length} normalized events{eventsTruncated ? " · viewport results capped" : ""}{latestProcessedCaptureAt ? ` · last processed capture ${new Date(latestProcessedCaptureAt).toLocaleString()}` : " · no processed capture"} <span className="footer-divider">·</span> {cameras.length} imported cameras</span></div>
-          </div> : <SectionPanel activeNav={activeNav}/>}
-          <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT CONNECTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
+          </div> : activeNav === "analytics" ? <AnalyticsPanel/> : <SectionPanel activeNav={activeNav} sources={sourceRegistry} failed={sourceRegistryFailed} />}
+          <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT COMPUTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
         </section>
       </div>
     </main>
   );
 }
 
+function SectionPanel({activeNav, sources, failed}: {activeNav:string; sources:DataSource[]; failed:boolean}) {
+  if (activeNav === "sources" && failed) return <div className="section-card empty-analytics"><Database size={28}/><h2>Sources unavailable</h2><p>The source registry API could not be read. No demo source status is substituted.</p></div>;
+  if (activeNav === "sources") return <div className="section-card"><div className="section-card-heading"><div><div className="eyebrow">CONNECTOR REGISTRY</div><h2>Data sources</h2><p>Provider metadata and integration readiness.</p></div><span className="status-pill">{sources.filter(source=>source.status==="connected").length} CONNECTED</span></div><div className="source-list">{sources.map(source=><div className="source-row" key={source.id}><div className="source-icon"><Database size={17}/></div><div className="source-main"><strong>{source.name}</strong><span>{source.provider} · {source.coverage}</span><small>{source.description}{source.lastError ? ` · Last error: ${source.lastError}` : ""}</small></div><div className="source-meta"><span>{source.kind}</span><b className={`source-status ${source.status}`}>{source.status}</b></div></div>)}</div></div>;
+  if (activeNav === "analytics") return <div className="section-card empty-analytics"><BarChart3 size={28}/><h2>Analytics workspace</h2><p>Aggregated metrics will become available once real source data is ingested and coverage quality can be measured. No synthetic KPI is presented as an operational result.</p><div className="analytics-chips"><span>Event density</span><span>Recurrence index</span><span>Historical trend</span><span>Source coverage</span></div></div>;
+  return <div className="section-card empty-analytics"><Settings2 size={28}/><h2>Platform settings</h2><p>Connector credentials, schedules and storage configuration will be managed here. Secrets must be supplied through environment variables, never committed to the repository.</p></div>;
+}
+
+type AnalyticsOverview = {
+  events: { total: number; active: number; cleared: number };
+  eventsByCategory: Array<{ category: string; count: number }>;
+  eventsBySource: Array<{ id: string; name: string; count: number }>;
+  roadSegments: number;
+  latestCaptureAt: string | null;
+  coverage: { status: string; explanation: string };
+};
+
+function AnalyticsPanel() {
+  const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/v1/analytics/overview", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Analytics API unavailable");
+        return response.json() as Promise<AnalyticsOverview>;
+      })
+      .then(setOverview)
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (failed) return <div className="section-card empty-analytics"><BarChart3 size={28}/><h2>Analytics unavailable</h2><p>The analytics API could not read the persistent database. No illustrative KPI is substituted for operational data.</p></div>;
+  if (!overview) return <div className="section-card empty-analytics"><BarChart3 size={28}/><h2>Loading analytics</h2><p>Reading aggregate indicators from the persistent data store…</p></div>;
+
+  const maxCategory = Math.max(1, ...overview.eventsByCategory.map((item) => item.count));
+  const maxSource = Math.max(1, ...overview.eventsBySource.map((item) => item.count));
+  return <div className="section-card">
+    <div className="section-card-heading"><div><div className="eyebrow">PERSISTED DATA · GLOBAL</div><h2>Analytics overview</h2><p>Aggregates are calculated from stored source records only.</p></div><span className="status-pill">DATABASE QUERY</span></div>
+    <div className="metric-grid" style={{marginTop:16}}>
+      <Metric icon={<CircleDot size={16}/>} label="TOTAL EVENTS" value={String(overview.events.total)} delta="Persisted normalized events" tone="blue"/>
+      <Metric icon={<AlertTriangle size={16}/>} label="ACTIVE EVENTS" value={String(overview.events.active)} delta="Current normalized state" tone="amber"/>
+      <Metric icon={<CheckCircle2 size={16}/>} label="CLEARED EVENTS" value={String(overview.events.cleared)} delta="Marked cleared by source" tone="cyan"/>
+      <Metric icon={<Layers3 size={16}/>} label="ROAD SEGMENTS" value={String(overview.roadSegments)} delta="Source-linked geometries" tone="neutral"/>
+    </div>
+    <div className="bottom-grid" style={{marginTop:16}}>
+      <div className="info-card">
+        <div className="card-title"><Activity size={16}/><strong>Events by category</strong><span>{overview.eventsByCategory.length} CATEGORIES</span></div>
+        {overview.eventsByCategory.length ? overview.eventsByCategory.map((item) => <div key={item.category} style={{display:"grid",gridTemplateColumns:"112px 1fr 32px",alignItems:"center",gap:8,marginTop:13,fontSize:9,color:"#91a3b6"}}><span>{categoryLabels[item.category] ?? item.category}</span><div style={{height:6,background:"#1b2b3c",borderRadius:4,overflow:"hidden"}}><div style={{height:"100%",width:`${(item.count / maxCategory) * 100}%`,background:"#4c9bd1",borderRadius:4}}/></div><strong style={{textAlign:"right",color:"#c8d4e0"}}>{item.count}</strong></div>) : <p style={{marginTop:14}}>No persisted events yet.</p>}
+      </div>
+      <div className="info-card">
+        <div className="card-title"><Database size={16}/><strong>Events by source</strong><span>{overview.eventsBySource.length} SOURCES</span></div>
+        {overview.eventsBySource.map((item) => <div key={item.id} style={{display:"grid",gridTemplateColumns:"112px 1fr 32px",alignItems:"center",gap:8,marginTop:13,fontSize:9,color:"#91a3b6"}}><span>{item.name}</span><div style={{height:6,background:"#1b2b3c",borderRadius:4,overflow:"hidden"}}><div style={{height:"100%",width:`${(item.count / maxSource) * 100}%`,background:"#55bca4",borderRadius:4}}/></div><strong style={{textAlign:"right",color:"#c8d4e0"}}>{item.count}</strong></div>)}
+      </div>
+    </div>
+    <div className="coverage-card" style={{marginTop:16,padding:13,border:"1px solid #293b4e",borderRadius:6}}>
+      <div className="card-title"><ShieldAlert size={16}/><strong>Source coverage</strong><span>{overview.coverage.status}</span></div>
+      <p>{overview.coverage.explanation}</p>
+      <p style={{marginTop:7}}>Latest raw capture: {overview.latestCaptureAt ? new Date(overview.latestCaptureAt).toLocaleString() : "No captured source payloads"}.</p>
+    </div>
+  </div>;
+}
 function Metric({icon,label,value,delta,tone}: {icon: React.ReactNode;label:string;value:string;delta:string;tone:string}) {
   return <div className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-delta">{delta}</div></div>;
 }
 
-function SectionPanel({activeNav}: {activeNav:string}) {
-  if (activeNav === "sources") return <div className="section-card"><div className="section-card-heading"><div><div className="eyebrow">CONNECTOR REGISTRY</div><h2>Data sources</h2><p>Provider metadata and integration readiness.</p></div><span className="status-pill">0 CONNECTED</span></div><div className="source-list">{sources.map(source=><div className="source-row" key={source.id}><div className="source-icon"><Database size={17}/></div><div className="source-main"><strong>{source.name}</strong><span>{source.provider} · {source.coverage}</span><small>{source.description}</small></div><div className="source-meta"><span>{source.kind}</span><b className={`source-status ${source.status}`}>{source.status}</b></div></div>)}</div></div>;
-  if (activeNav === "analytics") return <div className="section-card empty-analytics"><BarChart3 size={28}/><h2>Analytics workspace</h2><p>Aggregated metrics will become available once real source data is ingested and coverage quality can be measured. No synthetic KPI is presented as an operational result.</p><div className="analytics-chips"><span>Event density</span><span>Recurrence index</span><span>Historical trend</span><span>Source coverage</span></div></div>;
-  return <div className="section-card empty-analytics"><Settings2 size={28}/><h2>Platform settings</h2><p>Connector credentials, schedules and storage configuration will be managed here. Secrets must be supplied through environment variables, never committed to the repository.</p></div>;
-}
+
