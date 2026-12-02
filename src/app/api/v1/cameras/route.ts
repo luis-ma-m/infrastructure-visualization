@@ -33,7 +33,7 @@ export async function GET(request: Request) {
        LIMIT $${values.length}`,
       values
     );
-    return NextResponse.json({ data: result.rows.slice(0, limit), count: Math.min(result.rowCount ?? 0, limit), limit, truncated: result.rowCount > limit });
+    return NextResponse.json({ data: result.rows.slice(0, limit), count: Math.min(result.rowCount ?? 0, limit), limit, truncated: (result.rowCount ?? 0) > limit });
   } catch {
     return NextResponse.json({ error: "Camera catalogue is unavailable. Check DGT camera ingestion and database connectivity." }, { status: 503 });
   }
