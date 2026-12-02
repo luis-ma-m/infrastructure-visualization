@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/dgt-srti-raw-ingestion]
   push:
-    branches: [main]
+    branches: [main, feat/dgt-ettraffic-and-cameras]
 permissions:
   contents: read
 jobs:
@@ -61,12 +61,21 @@ jobs:
                 EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
                 to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
+                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,
+                to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
+                EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
+                (SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_enabled,
+                (SELECT enabled FROM data_sources WHERE id = 'dgt-cameras') AS cameras_enabled,
+                (SELECT redistribution_allowed FROM data_sources WHERE id = 'dgt-cameras') AS cameras_redistribution,
                 (SELECT license_name FROM data_sources WHERE id = 'dgt-srti') AS dgt_license,
                 (SELECT polling_interval_seconds FROM data_sources WHERE id = 'dgt-srti') AS dgt_polling_interval
             `);
             const checks = result.rows[0];
             if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
                 !checks.raw_bytes_required || !checks.raw_delete_protected || !checks.versioned_history_key ||
+                !checks.has_traffic_cameras || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
+                checks.etraffic_enabled !== false || checks.cameras_enabled !== false ||
+                checks.cameras_redistribution !== null ||
                 checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
                 checks.dgt_polling_interval !== 300) {
               throw new Error("PostGIS migration verification failed");
@@ -114,7 +123,45 @@ jobs:
                 history.rows[1].parser_version !== "test-parser-v2") {
               throw new Error("Versioned event history is not idempotent across parser versions");
             }
-            console.log("PostGIS migration, raw integrity and parser-versioned history verified:", checks.postgis_version);
+            // A DGT raw capture must not be attachable to an OSM road event.
+            const dgtPayload = Buffer.from("dgt-ettraffic-source-consistency-test");
+            const dgtHash = createHash("sha256").update(dgtPayload).digest("hex");
+            const dgtRaw = await client.query(
+              "INSERT INTO raw_records (source_id, content_hash, content_type, payload_bytes) VALUES ('dgt-ettraffic', $1, 'text/plain', $2) RETURNING id",
+              [dgtHash, dgtPayload]
+            );
+            let crossSourceEventWasBlocked = false;
+            try {
+              await client.query(
+                "INSERT INTO road_events (source_id, raw_record_id, category, parser_version) VALUES ('osm', $1, 'UNKNOWN', 'test-parser-v1')",
+                [dgtRaw.rows[0].id]
+              );
+            } catch (error) {
+              crossSourceEventWasBlocked = error?.code === "23503" &&
+                error?.constraint === "road_events_source_raw_same_source_fkey";
+            }
+            if (!crossSourceEventWasBlocked) {
+              throw new Error("Database allowed an OSM event to reference a DGT raw capture");
+            }
+            const dgtEvent = await client.query(
+              "INSERT INTO road_events (source_id, raw_record_id, category, parser_version) VALUES ('dgt-ettraffic', $1, 'UNKNOWN', 'dgt-ettraffic-ci-v1') RETURNING id",
+              [dgtRaw.rows[0].id]
+            );
+            if (!dgtEvent.rowCount) throw new Error("Database rejected a same-source DGT event/capture pair");
+
+            const cameraRaw = Buffer.from('{"camaras":[]}');
+            const cameraHash = createHash("sha256").update(cameraRaw).digest("hex");
+            const cameraCapture = await client.query(
+              "INSERT INTO raw_records (source_id, content_hash, content_type, payload_bytes) VALUES ('dgt-cameras', $1, 'application/json', $2) RETURNING id",
+              [cameraHash, cameraRaw]
+            );
+            await client.query(
+              "INSERT INTO traffic_cameras (source_id, raw_record_id, external_id, latitude, longitude, geometry, image_url, image_external_id) VALUES ('dgt-cameras', $1, '2', 42.0676, -4.2227, ST_SetSRID(ST_MakePoint(-4.2227, 42.0676), 4326), 'https://etraffic.dgt.es/camarasEtraffic/2.jpg', '2')",
+              [cameraCapture.rows[0].id]
+            );
+            const cameraGeometry = await client.query("SELECT ST_SRID(geometry) AS srid FROM traffic_cameras WHERE external_id = '2'");
+            if (cameraGeometry.rows[0]?.srid !== 4326) throw new Error("Camera geometry is not stored in SRID 4326");
+            console.log("PostGIS migration, raw integrity, parser history and camera schema verified:", checks.postgis_version);
           } finally {
             await client.end();
           }

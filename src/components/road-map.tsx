@@ -2,10 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
-import type { RoadEvent } from "@/lib/types";
+import type { RoadEvent, TrafficCamera } from "@/lib/types";
 
 type Props = {
   events: RoadEvent[];
+  cameras: TrafficCamera[];
+  selectedCameraId: string | null;
+  onSelectCamera: (id: string) => void;
+  showCameras: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   showHeatmap: boolean;
@@ -14,12 +18,14 @@ type Props = {
 
 const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "https://demotiles.maplibre.org/style.json";
 
-export function RoadMap({ events, selectedId, onSelect, showHeatmap, showRoads }: Props) {
+export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
+  const onSelectCameraRef = useRef(onSelectCamera);
 
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+  useEffect(() => { onSelectCameraRef.current = onSelectCamera; }, [onSelectCamera]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -79,6 +85,28 @@ export function RoadMap({ events, selectedId, onSelect, showHeatmap, showRoads }
         map.on("mouseenter", "road-event-points", () => { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", "road-event-points", () => { map.getCanvas().style.cursor = ""; });
       }
+      map.addSource("traffic-cameras", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] }
+      });
+      map.addLayer({
+        id: "traffic-camera-points",
+        type: "circle",
+        source: "traffic-cameras",
+        layout: { visibility: "visible" },
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3.5, 12, 6],
+          "circle-color": "#45c6a5",
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#e9fff8"
+        }
+      });
+      map.on("click", "traffic-camera-points", (event) => {
+        const id = event.features?.[0]?.properties?.id;
+        if (typeof id === "string") onSelectCameraRef.current(id);
+      });
+      map.on("mouseenter", "traffic-camera-points", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "traffic-camera-points", () => { map.getCanvas().style.cursor = ""; });
     });
     mapRef.current = map;
     return () => {
@@ -92,7 +120,23 @@ export function RoadMap({ events, selectedId, onSelect, showHeatmap, showRoads }
     if (!map) return;
     const update = () => {
       const source = map.getSource("road-events") as maplibregl.GeoJSONSource | undefined;
-      if (!source) return;
+      const cameraSource = map.getSource("traffic-cameras") as maplibregl.GeoJSONSource | undefined;
+      if (!source || !cameraSource) return;
+      cameraSource.setData({
+        type: "FeatureCollection",
+        features: cameras.map((camera) => ({
+          type: "Feature" as const,
+          id: camera.externalId,
+          geometry: { type: "Point" as const, coordinates: [camera.longitude, camera.latitude] },
+          properties: { id: camera.externalId }
+        }))
+      });
+      if (map.getLayer("traffic-camera-points")) {
+        map.setLayoutProperty("traffic-camera-points", "visibility", showCameras ? "visible" : "none");
+        map.setPaintProperty("traffic-camera-points", "circle-radius", [
+          "case", ["==", ["get", "id"], selectedCameraId ?? ""], 9, ["interpolate", ["linear"], ["zoom"], 3, 3.5, 12, 6]
+        ]);
+      }
       source.setData({
         type: "FeatureCollection",
         features: events.map((event) => ({
@@ -120,7 +164,7 @@ export function RoadMap({ events, selectedId, onSelect, showHeatmap, showRoads }
     };
     if (map.isStyleLoaded()) update();
     else map.once("load", update);
-  }, [events, selectedId, showHeatmap, showRoads]);
+  }, [events, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
 
   return <div ref={containerRef} className="map-canvas" aria-label="Interactive road intelligence map" />;
 }

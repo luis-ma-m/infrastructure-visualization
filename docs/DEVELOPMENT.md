@@ -80,6 +80,58 @@ The connector's metadata follows the DGT SRTI listing in the National Access Poi
 No scheduled polling is enabled by this change. Run the endpoint manually until retry policy, operational monitoring and normalization are ready.
 
 
-### HTTP timestamps and source timestamps
+## DGT eTraffic incidents and cameras
 
-The DGT SRTI connector preserves the HTTP `Last-Modified` response header in the raw capture's transport metadata. It deliberately leaves `raw_records.source_updated_at` NULL: the HTTP header has not been verified to represent the provider's underlying source-update timestamp. Do not promote transport headers into source semantics without provider documentation or independent validation.
+Two additional DGT products are registered independently from the DGT SRTI RDF endpoint:
+
+- `dgt-ettraffic`: the eTraffic `getFilteredData` POST endpoint. The connector stores the exact Base64/XOR-encoded response bytes. The versioned parser decodes the response offline, validates each item and geometry, and writes canonical traffic events plus append-only history. The observed XOR key byte is `0x66` (the first character of the DGT web client's decoder default); this is an obfuscation layer, not cryptographic protection. The decoder is versioned and must be revisited if the DGT web client changes.
+- `dgt-cameras`: the public JSON camera catalogue. The connector stores the exact catalogue bytes, then parses the persisted capture with `dgt-camera-catalog-v1` into the separate `traffic_cameras` table. Cameras are infrastructure observation points, not traffic events or road defects.
+
+All three DGT sources remain disabled by default. No scheduler or background polling is configured.
+
+### Manual eTraffic incident capture and normalization
+
+After reviewing DGT terms and explicitly enabling `dgt-ettraffic`, capture once:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/ingestion/sources/dgt-ettraffic/run
+```
+
+The response includes the `rawRecordId`. Normalize that persisted capture separately:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/normalization/raw-records/RAW_RECORD_UUID/run
+```
+
+The parser keeps DGT's `nivelServicio` as source-specific provenance, not canonical severity. `fechaInicio` is preserved verbatim because the observed feed supplies no timezone offset. Missing records in later snapshots are not interpreted as cleared. Unmapped classifications remain `UNKNOWN`; "Daños en la vía" is not automatically classified as a physical infrastructure defect.
+
+### Manual camera catalogue import and query
+
+After explicitly enabling `dgt-cameras`, import the current catalogue:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/ingestion/sources/dgt-cameras/run
+```
+
+Query imported camera metadata with `GET /api/v1/cameras` (optional WGS84 `bbox=west,south,east,north` and `limit`). Current JPEG frames are proxied through `GET /api/v1/cameras/{id}/image`; only numeric IDs and the fixed DGT host/path are accepted. Images are cached briefly for 20 seconds and are not archived. The catalogue's `fecha` value is retained as source text, without assuming a timezone.
+
+The supplied endpoint observations establish the technical shape of the API, not a licence to redistribute its data or images. Keep `redistribution_allowed` unresolved until DGT terms are checked. Do not expose the image proxy as a general URL fetcher.
+
+
+### Source timestamps and transport metadata
+
+HTTP `Last-Modified` is retained only in the raw capture's transport metadata. It is not assigned to `raw_records.source_updated_at` unless the provider explicitly documents that it represents the source's update time. DGT SRTI, eTraffic and camera catalogue captures currently leave `source_updated_at` NULL.
+
+### Conservative eTraffic normalization
+
+The parser currently maps only the direct observed DGT cause labels `Accidente`, `Obras` and `Meteorológicos` to their corresponding canonical categories. Subcauses and road subtypes remain in provenance and do not independently imply canonical categories. Only the observed explicit `active` status maps to `ACTIVE`; other status strings remain `UNKNOWN` until validated. The disappearance of a record from a later feed capture never resolves or clears an event.
+
+### Next ingestion milestone (not part of this PR)
+
+Before enabling scheduled ingestion, add per-source mutual exclusion for ingestion runs. The reservation must be atomic in the database so two concurrent requests or scheduler invocations cannot start overlapping runs for the same source. Manual ingestion remains available for the current milestone.
