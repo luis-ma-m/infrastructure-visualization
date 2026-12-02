@@ -54,7 +54,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
     if (sourceId !== "dgt-cameras") {
       return NextResponse.json({
         data: result,
-        processing: sourceId === "dgt-ettraffic" ? "PENDING_NORMALIZATION" : "PENDING_NORMALIZATION"
+        processing: "PENDING_NORMALIZATION"
       }, { status: 201 });
     }
 
@@ -84,6 +84,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
       await getPool().query(
         "UPDATE ingestion_runs SET status = 'FAILED', finished_at = now(), error_message = $2 WHERE id = $1",
         [result.runId, "DGT camera catalogue normalization failed"]
+      );
+      await getPool().query(
+        "UPDATE data_sources SET integration_status = 'DEGRADED', last_error_at = now(), last_error_message = $2, updated_at = now() WHERE id = 'dgt-cameras'",
+        [error instanceof Error ? error.message.slice(0, 1000) : "Camera parser failed"]
       );
       throw error;
     }
