@@ -60,20 +60,12 @@ function parseGeometry(value: unknown): Geometry | null {
     : null;
 }
 
-function classify(cause: unknown, subcause: unknown, subtype: unknown): DgtEtrafficEvent["category"] {
-  const c = typeof cause === "string" ? cause : "";
-  const s = typeof subcause === "string" ? subcause : "";
-  const t = typeof subtype === "string" ? subtype : "";
-  if (c === "Accidente") return "ACCIDENT";
-  if (c === "Obras") return "ROADWORK";
-  if (c === "Meteorológicos" || ["Niebla", "Hielo", "Nevada", "Inundación"].includes(s)) return "WEATHER";
-  if (c === "Restricciones de circulación") {
-    return ["Carretera cortada", "Sentido cortado", "Carril cortado", "Corte móvil"].includes(t) ? "ROAD_CLOSURE" : "UNKNOWN";
-  }
-  if (s === "Congestión") return "CONGESTION";
-  if (["Vehículo detenido", "Otros obstáculos"].includes(s)) return "OBSTRUCTION";
-  if (["Desprendimientos", "Vehículo ardiendo", "Mercancías peligrosas"].includes(s)) return "HAZARD";
-  // In particular, "Daños en la vía" is not promoted to a physical infrastructure defect.
+function classify(cause: unknown): DgtEtrafficEvent["category"] {
+  // Keep only direct cause-to-category mappings supported by the observed DGT labels.
+  // Subcauses and road subtypes remain source provenance until their semantics are validated.
+  if (cause === "Accidente") return "ACCIDENT";
+  if (cause === "Obras") return "ROADWORK";
+  if (cause === "Meteorológicos") return "WEATHER";
   return "UNKNOWN";
 }
 
@@ -127,8 +119,8 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       const subcause = asString(row.subcausa);
       const subtype = asString(row.subtipoVialidad);
       const rawStatus = asString(row.estado);
-      const status = rawStatus === "active" ? "ACTIVE" : rawStatus === "cleared" ? "CLEARED" : rawStatus === "planned" ? "PLANNED" : "UNKNOWN";
-      const category = classify(cause, subcause, subtype);
+      const status = rawStatus === "active" ? "ACTIVE" : "UNKNOWN";
+      const category = classify(cause);
       if (category === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_CLASSIFICATION", message: "Provider classification retained without canonical category mapping" });
       }
