@@ -55,7 +55,9 @@ function parseGeometry(value: unknown): Geometry | null {
   const supported = ["Point", "MultiPoint", "LineString", "MultiLineString"];
   if (typeof geometry.type !== "string" || !supported.includes(geometry.type)) return null;
   const typed = geometry as Geometry;
-  return validCoordinates(typed.type, typed.coordinates) ? typed : null;
+  return validCoordinates(typed.type, typed.coordinates)
+    ? { type: typed.type, coordinates: typed.coordinates }
+    : null;
 }
 
 function classify(cause: unknown, subcause: unknown, subtype: unknown): DgtEtrafficEvent["category"] {
@@ -99,6 +101,7 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
     const records: DgtEtrafficEvent[] = [];
     const rejected: ParseResult<DgtEtrafficEvent>["rejected"] = [];
     const warnings: ParseResult<DgtEtrafficEvent>["warnings"] = [];
+    const seenIds = new Set<string>();
 
     for (const [index, item] of items.entries()) {
       if (!item || typeof item !== "object") {
@@ -111,6 +114,11 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
         rejected.push({ code: "MISSING_EXTERNAL_ID", message: "Record has no stable DGT id" });
         continue;
       }
+      if (seenIds.has(externalId)) {
+        rejected.push({ sourceItemId: externalId, code: "DUPLICATE_EXTERNAL_ID", message: "Duplicate DGT id in the same capture" });
+        continue;
+      }
+      seenIds.add(externalId);
       const geometry = parseGeometry(row.geometria);
       if (row.geometria != null && !geometry) {
         warnings.push({ sourceItemId: externalId, code: "INVALID_OR_UNSUPPORTED_GEOMETRY", message: "Geometry was retained in provenance but not promoted to PostGIS" });
