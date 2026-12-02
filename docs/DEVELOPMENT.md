@@ -78,3 +78,47 @@ The endpoint is authenticated and only registered for `dgt-srti`. The connector 
 The connector's metadata follows the DGT SRTI listing in the National Access Point: RDF/Linked Data DATEX II, Spain excluding Catalonia and the Basque Country, an advertised refresh interval of up to five minutes, and Creative Commons Attribution listed as the license. Check the current DGT legal terms and the exact license version before redistribution or commercial use. The NAP's publication of a resource does not guarantee that the endpoint is reachable at every moment.
 
 No scheduled polling is enabled by this change. Run the endpoint manually until retry policy, operational monitoring and normalization are ready.
+
+
+## DGT eTraffic incidents and cameras
+
+Two additional DGT products are registered independently from the DGT SRTI RDF endpoint:
+
+- `dgt-ettraffic`: the eTraffic `getFilteredData` POST endpoint. The connector stores the exact Base64/XOR-encoded response bytes. The versioned parser decodes the response offline, validates each item and geometry, and writes canonical traffic events plus append-only history. The observed XOR key byte is `0x66` (the first character of the DGT web client's decoder default); this is an obfuscation layer, not cryptographic protection. The decoder is versioned and must be revisited if the DGT web client changes.
+- `dgt-cameras`: the public JSON camera catalogue. The connector stores the exact catalogue bytes, then parses the persisted capture with `dgt-camera-catalog-v1` into the separate `traffic_cameras` table. Cameras are infrastructure observation points, not traffic events or road defects.
+
+All three DGT sources remain disabled by default. No scheduler or background polling is configured.
+
+### Manual eTraffic incident capture and normalization
+
+After reviewing DGT terms and explicitly enabling `dgt-ettraffic`, capture once:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/ingestion/sources/dgt-ettraffic/run
+```
+
+The response includes the `rawRecordId`. Normalize that persisted capture separately:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/normalization/raw-records/RAW_RECORD_UUID/run
+```
+
+The parser keeps DGT's `nivelServicio` as source-specific provenance, not canonical severity. `fechaInicio` is preserved verbatim because the observed feed supplies no timezone offset. Missing records in later snapshots are not interpreted as cleared. Unmapped classifications remain `UNKNOWN`; "Daños en la vía" is not automatically classified as a physical infrastructure defect.
+
+### Manual camera catalogue import and query
+
+After explicitly enabling `dgt-cameras`, import the current catalogue:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $INGESTION_API_TOKEN" \
+  https://YOUR_HOST/api/v1/ingestion/sources/dgt-cameras/run
+```
+
+Query imported camera metadata with `GET /api/v1/cameras` (optional WGS84 `bbox=west,south,east,north` and `limit`). Current JPEG frames are proxied through `GET /api/v1/cameras/{id}/image`; only numeric IDs and the fixed DGT host/path are accepted. Images are cached briefly for 20 seconds and are not archived. The catalogue's `fecha` value is retained as source text, without assuming a timezone.
+
+The supplied endpoint observations establish the technical shape of the API, not a licence to redistribute its data or images. Keep `redistribution_allowed` unresolved until DGT terms are checked. Do not expose the image proxy as a general URL fetcher.
