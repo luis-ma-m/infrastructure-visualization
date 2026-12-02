@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS traffic_cameras (
   province_code text,
   source_date text,
   image_url text NOT NULL,
+  image_external_id text NOT NULL,
   source_properties jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
