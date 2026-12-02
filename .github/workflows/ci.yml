@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker]
   push:
-    branches: [main, feat/dgt-ettraffic-and-cameras]
+    branches: [main, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker]
 permissions:
   contents: read
 jobs:
