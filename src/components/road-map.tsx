@@ -2,10 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import maplibregl, { type Map as MapLibreMap } from "maplibre-gl";
-import type { RoadEvent, TrafficCamera } from "@/lib/types";
+import type { RoadEvent, RoadSegmentFeatureCollection, TrafficCamera } from "@/lib/types";
 
 type Props = {
   events: RoadEvent[];
+  roadSegments: RoadSegmentFeatureCollection;
+  onViewportChange: (bbox: string) => void;
   cameras: TrafficCamera[];
   selectedCameraId: string | null;
   onSelectCamera: (id: string) => void;
@@ -18,14 +20,16 @@ type Props = {
 
 const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "https://demotiles.maplibre.org/style.json";
 
-export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
+export function RoadMap({ events, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
   const onSelectCameraRef = useRef(onSelectCamera);
+  const onViewportChangeRef = useRef(onViewportChange);
 
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
   useEffect(() => { onSelectCameraRef.current = onSelectCamera; }, [onSelectCamera]);
+  useEffect(() => { onViewportChangeRef.current = onViewportChange; }, [onViewportChange]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -39,7 +43,26 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    const emitViewport = () => {
+      const bounds = map.getBounds();
+      onViewportChangeRef.current([
+        bounds.getWest().toFixed(5), bounds.getSouth().toFixed(5),
+        bounds.getEast().toFixed(5), bounds.getNorth().toFixed(5)
+      ].join(","));
+    };
     map.on("load", () => {
+      map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "road-segments-line",
+        type: "line",
+        source: "road-segments",
+        layout: { visibility: "visible" },
+        paint: {
+          "line-color": "#5b8db5",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.5, 10, 2],
+          "line-opacity": 0.72
+        }
+      });
       if (!map.getSource("road-events")) {
         map.addSource("road-events", {
           type: "geojson",
@@ -107,7 +130,9 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
       });
       map.on("mouseenter", "traffic-camera-points", () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", "traffic-camera-points", () => { map.getCanvas().style.cursor = ""; });
+      emitViewport();
     });
+    map.on("moveend", emitViewport);
     mapRef.current = map;
     return () => {
       map.remove();
@@ -121,7 +146,9 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
     const update = () => {
       const source = map.getSource("road-events") as maplibregl.GeoJSONSource | undefined;
       const cameraSource = map.getSource("traffic-cameras") as maplibregl.GeoJSONSource | undefined;
-      if (!source || !cameraSource) return;
+      const roadSource = map.getSource("road-segments") as maplibregl.GeoJSONSource | undefined;
+      if (!source || !cameraSource || !roadSource) return;
+      roadSource.setData(roadSegments as never);
       cameraSource.setData({
         type: "FeatureCollection",
         features: cameras.map((camera) => ({
@@ -138,10 +165,10 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
       }
       source.setData({
         type: "FeatureCollection",
-        features: events.map((event) => ({
+        features: events.filter((event) => Number.isFinite(event.longitude) && Number.isFinite(event.latitude)).map((event) => ({
           type: "Feature" as const,
           id: event.id,
-          geometry: { type: "Point" as const, coordinates: [event.longitude, event.latitude] },
+          geometry: { type: "Point" as const, coordinates: [event.longitude as number, event.latitude as number] },
           properties: { id: event.id, category: event.category, selected: event.id === selectedId }
         }))
       });
@@ -160,7 +187,7 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
     };
     if (map.isStyleLoaded()) update();
     else map.once("load", update);
-  }, [events, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
+  }, [events, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
 
   return <div ref={containerRef} className="map-canvas" aria-label="Interactive road intelligence map" />;
 }
