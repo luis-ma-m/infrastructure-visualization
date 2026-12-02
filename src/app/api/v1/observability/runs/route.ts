@@ -1,12 +1,10 @@
-import type { NextRequest } from "next/server";
-import { NextResponse } from "next/server";
 import { getPool } from "../../../../../lib/server/db.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
-  const params = request.nextUrl.searchParams;
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
   const values: unknown[] = [];
   const filters: string[] = [];
   const sourceId = params.get("sourceId");
@@ -18,29 +16,29 @@ export async function GET(request: NextRequest) {
   const offset = Number(params.get("offset") ?? 0);
 
   if (processType && !["CAPTURE", "NORMALIZE"].includes(processType)) {
-    return NextResponse.json({ error: "processType must be CAPTURE or NORMALIZE." }, { status: 400 });
+    return Response.json({ error: "processType must be CAPTURE or NORMALIZE." }, { status: 400 });
   }
   if (status && !["RUNNING", "PENDING", "PROCESSING", "SUCCEEDED", "PARTIAL", "FAILED", "DEAD"].includes(status)) {
-    return NextResponse.json({ error: "Unsupported execution status." }, { status: 400 });
+    return Response.json({ error: "Unsupported execution status." }, { status: 400 });
   }
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-    return NextResponse.json({ error: "limit must be an integer between 1 and 100." }, { status: 400 });
+    return Response.json({ error: "limit must be an integer between 1 and 100." }, { status: 400 });
   }
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000) {
-    return NextResponse.json({ error: "offset must be an integer between 0 and 10000." }, { status: 400 });
+    return Response.json({ error: "offset must be an integer between 0 and 10000." }, { status: 400 });
   }
 
   let from: Date | null = null;
   let to: Date | null = null;
   if (fromValue) {
     from = new Date(fromValue);
-    if (Number.isNaN(from.getTime())) return NextResponse.json({ error: "Invalid from date." }, { status: 400 });
+    if (Number.isNaN(from.getTime())) return Response.json({ error: "Invalid from date." }, { status: 400 });
   }
   if (toValue) {
     to = new Date(toValue);
-    if (Number.isNaN(to.getTime())) return NextResponse.json({ error: "Invalid to date." }, { status: 400 });
+    if (Number.isNaN(to.getTime())) return Response.json({ error: "Invalid to date." }, { status: 400 });
   }
-  if (from && to && from > to) return NextResponse.json({ error: "'from' must be earlier than or equal to 'to'." }, { status: 400 });
+  if (from && to && from > to) return Response.json({ error: "'from' must be earlier than or equal to 'to'." }, { status: 400 });
 
   if (sourceId) {
     values.push(sourceId);
@@ -153,11 +151,11 @@ export async function GET(request: NextRequest) {
       `, values)
     ]);
     const total = Number(count.rows[0]?.total ?? 0);
-    return NextResponse.json({
+    return Response.json({
       data: rows.rows,
       pagination: { limit, offset, total, hasMore: offset + rows.rows.length < total }
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   } catch {
-    return NextResponse.json({ error: "Execution history is unavailable. Check database connectivity and migrations." }, { status: 503 });
+    return Response.json({ error: "Execution history is unavailable. Check database connectivity and migrations." }, { status: 503 });
   }
 }

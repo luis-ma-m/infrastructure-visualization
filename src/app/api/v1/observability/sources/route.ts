@@ -1,26 +1,24 @@
-import type { NextRequest } from "next/server";
-import { NextResponse } from "next/server";
 import { getPool } from "../../../../../lib/server/db.ts";
 import { deriveSourceStatus, sourceStaleAfterSeconds } from "../../../../../lib/server/observability-state.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
-  const params = request.nextUrl.searchParams;
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
   const sourceId = params.get("sourceId");
   const requestedStatus = params.get("status")?.toUpperCase() ?? null;
   const allowedStatuses = new Set(["DISABLED", "HEALTHY", "DEGRADED", "FAILED", "STALE", "PROCESSING", "PENDING"]);
   if (requestedStatus && !allowedStatuses.has(requestedStatus)) {
-    return NextResponse.json({ error: "Unsupported source status filter." }, { status: 400 });
+    return Response.json({ error: "Unsupported source status filter." }, { status: 400 });
   }
   const limit = Number(params.get("limit") ?? 50);
   const offset = Number(params.get("offset") ?? 0);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-    return NextResponse.json({ error: "limit must be an integer between 1 and 100." }, { status: 400 });
+    return Response.json({ error: "limit must be an integer between 1 and 100." }, { status: 400 });
   }
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000) {
-    return NextResponse.json({ error: "offset must be an integer between 0 and 10000." }, { status: 400 });
+    return Response.json({ error: "offset must be an integer between 0 and 10000." }, { status: 400 });
   }
 
   try {
@@ -113,12 +111,12 @@ export async function GET(request: NextRequest) {
     }).filter((row) => !sourceId || row.id === sourceId)
       .filter((row) => !requestedStatus || row.status === requestedStatus);
 
-    return NextResponse.json({
+    return Response.json({
       data: rows.slice(offset, offset + limit),
       pagination: { limit, offset, total: rows.length, hasMore: offset + limit < rows.length },
       generatedAt: new Date(now).toISOString()
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   } catch {
-    return NextResponse.json({ error: "Source observability is unavailable. Check database connectivity and migrations." }, { status: 503 });
+    return Response.json({ error: "Source observability is unavailable. Check database connectivity and migrations." }, { status: 503 });
   }
 }
