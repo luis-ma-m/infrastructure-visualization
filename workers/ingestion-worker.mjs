@@ -327,6 +327,32 @@ async function failJob(job, error, durationMs) {
       RETURNING job.id
     `, [job.id, terminal ? "DEAD" : "PENDING", delayMs, durationMs, message, workerId, job.lease_token]);
     if (updated.rowCount === 1) {
+      if (terminal && job.process_type === "NORMALIZE" && job.raw_record_id) {
+        const raw = await client.query(
+          `UPDATE raw_records
+           SET processing_status = 'FAILED', processing_error = $2
+           WHERE id = $1 AND processing_status = 'PENDING'
+           RETURNING ingestion_run_id`,
+          [job.raw_record_id, message]
+        );
+        const runId = raw.rows[0]?.ingestion_run_id;
+        if (runId) {
+          await client.query(
+            `UPDATE ingestion_runs
+             SET status = 'FAILED', finished_at = COALESCE(finished_at, now()),
+                 error_message = 'Normalization exhausted its retry policy'
+             WHERE id = $1 AND status = 'RUNNING'`,
+            [runId]
+          );
+        }
+        await client.query(
+          `UPDATE data_sources
+           SET integration_status = 'DEGRADED', last_error_at = now(),
+               last_error_message = $2, updated_at = now()
+           WHERE id = $1`,
+          [job.source_id, message]
+        );
+      }
       await client.query(`
         DELETE FROM source_process_leases
         WHERE source_id = $1 AND process_type = $2 AND locked_by = $3
