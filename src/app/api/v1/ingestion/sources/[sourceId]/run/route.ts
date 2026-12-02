@@ -100,10 +100,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
         const saved = await client.query(
           `INSERT INTO traffic_cameras (
             source_id, raw_record_id, external_id, road_name, kilometer_point, direction,
-            latitude, longitude, geometry, province_code, source_date, image_url, source_properties
+            latitude, longitude, geometry, province_code, source_date, image_url, image_external_id, source_properties
           ) VALUES (
             'dgt-cameras', $1, $2, $3, $4, $5, $6, $7,
-            ST_SetSRID(ST_MakePoint($8, $9), 4326), $10, $11, $12, $13::jsonb
+            ST_SetSRID(ST_MakePoint($8, $9), 4326), $10, $11, $12, $13, $14::jsonb
           )
           ON CONFLICT (source_id, external_id) DO UPDATE SET
             raw_record_id = EXCLUDED.raw_record_id,
@@ -116,6 +116,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
             province_code = EXCLUDED.province_code,
             source_date = EXCLUDED.source_date,
             image_url = EXCLUDED.image_url,
+            image_external_id = EXCLUDED.image_external_id,
             source_properties = EXCLUDED.source_properties,
             updated_at = now()
           RETURNING (xmax = 0) AS inserted`,
@@ -123,7 +124,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ so
             result.rawRecordId, camera.externalId, camera.roadName, camera.kilometerPoint,
             camera.direction, camera.latitude, camera.longitude, camera.longitude,
             camera.latitude, camera.provinceCode, camera.sourceDate, camera.imageUrl,
-            JSON.stringify(camera.sourceProperties)
+            camera.imageExternalId, JSON.stringify(camera.sourceProperties)
           ]
         );
         if (saved.rows[0]?.inserted) inserted += 1;
