@@ -17,7 +17,7 @@ test("PostGIS integration: DGT SRTI raw RDF capture becomes map events and versi
  const hash=createHash("sha256").update(payload).digest("hex");
  const run=await pool.query("INSERT INTO ingestion_runs(source_id,status) VALUES('dgt-srti','RUNNING') RETURNING id");
  const raw=await pool.query("INSERT INTO raw_records(source_id,ingestion_run_id,content_hash,content_type,payload_bytes) VALUES('dgt-srti',$1,$2,'application/rdf+xml',$3) RETURNING id,fetched_at",[run.rows[0].id,hash,payload]);
- const row={id:String(raw.rows[0].id),source_id:"dgt-srti",ingestion_run_id:String(run.rows[0].id),payload_bytes:payload,content_type:"application/rdf+xml",fetched_at:raw.rows[0].fetched_at,source_updated_at:null};
+ const row={id:String(raw.rows[0].id),source_id:"dgt-srti",ingestion_run_id:String(run.rows[0].id),payload_bytes:payload,content_type:"application/rdf+xml",content_hash:hash,fetched_at:raw.rows[0].fetched_at,source_updated_at:null};
  const result=await normalizeDgtSrtiCapture(row);
  assert.equal(result.accepted,2);assert.equal(result.eventsInserted,2);assert.equal(result.historySnapshotsInserted,2);assert.equal(result.eventsWithoutGeometry,0);
  const events=await pool.query("SELECT category,status,ST_SRID(geometry) AS srid,ST_AsText(geometry) AS wkt,occurred_at,source_updated_at,expected_end_at,provenance->>'roadName' AS road_name,provenance->>'contentHash' AS content_hash FROM road_events WHERE source_id='dgt-srti' AND raw_record_id=$1 ORDER BY category",[row.id]);
