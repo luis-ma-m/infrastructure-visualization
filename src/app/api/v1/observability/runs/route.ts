@@ -155,7 +155,15 @@ export async function GET(request: Request) {
       data: rows.rows,
       pagination: { limit, offset, total, hasMore: offset + rows.rows.length < total }
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
-  } catch {
+  } catch (error) {
+    const dbError = error && typeof error === "object" ? error : {};
+    console.error("GET /api/v1/observability/runs failed", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      code: "code" in dbError ? dbError.code : undefined,
+      constraint: "constraint" in dbError ? dbError.constraint : undefined,
+      table: "table" in dbError ? dbError.table : undefined,
+      column: "column" in dbError ? dbError.column : undefined
+    });
     return Response.json({ error: "Execution history is unavailable. Check database connectivity and migrations." }, { status: 503 });
   }
 }
