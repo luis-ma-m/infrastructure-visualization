@@ -1,0 +1,168 @@
+import type { ParseResult, RawRecordForParsing, RawRecordParser } from "./types";
+
+type Geometry = {
+  type: "Point" | "MultiPoint" | "LineString" | "MultiLineString";
+  coordinates: unknown;
+};
+
+export interface DgtEtrafficEvent {
+  externalId: string;
+  situationId: string | null;
+  category: "ACCIDENT" | "ROADWORK" | "ROAD_CLOSURE" | "OBSTRUCTION" | "HAZARD" | "CONGESTION" | "WEATHER" | "UNKNOWN";
+  title: string;
+  description: string | null;
+  status: "ACTIVE" | "CLEARED" | "PLANNED" | "UNKNOWN";
+  geometry: Geometry | null;
+  roadName: string | null;
+  province: string | null;
+  municipality: string | null;
+  sourceStartTime: string | null;
+  provenance: Record<string, unknown>;
+}
+
+function decodePayload(payload: Buffer): string {
+  const encoded = payload.toString("utf8").trim();
+  if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw new Error("DGT eTraffic payload is not valid Base64 text");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (!bytes.length) throw new Error("DGT eTraffic Base64 payload decoded to empty content");
+  for (let i = 0; i < bytes.length; i++) bytes[i] ^= 0x66;
+  return bytes.toString("utf8");
+}
+
+function isPosition(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length >= 2 &&
+    typeof value[0] === "number" && Number.isFinite(value[0]) &&
+    typeof value[1] === "number" && Number.isFinite(value[1]) &&
+    value[0] >= -180 && value[0] <= 180 && value[1] >= -90 && value[1] <= 90;
+}
+
+function validCoordinates(type: Geometry["type"], coordinates: unknown): boolean {
+  if (type === "Point") return isPosition(coordinates);
+  if (!Array.isArray(coordinates) || coordinates.length === 0) return false;
+  if (type === "MultiPoint" || type === "LineString") return coordinates.every(isPosition);
+  return coordinates.every((line) => Array.isArray(line) && line.length > 0 && line.every(isPosition));
+}
+
+function parseGeometry(value: unknown): Geometry | null {
+  if (typeof value !== "string") return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(value); } catch { return null; }
+  if (!parsed || typeof parsed !== "object") return null;
+  const geometry = parsed as { type?: unknown; coordinates?: unknown };
+  const supported = ["Point", "MultiPoint", "LineString", "MultiLineString"];
+  if (typeof geometry.type !== "string" || !supported.includes(geometry.type)) return null;
+  const typed = geometry as Geometry;
+  return validCoordinates(typed.type, typed.coordinates) ? typed : null;
+}
+
+function classify(cause: unknown, subcause: unknown, subtype: unknown): DgtEtrafficEvent["category"] {
+  const c = typeof cause === "string" ? cause : "";
+  const s = typeof subcause === "string" ? subcause : "";
+  const t = typeof subtype === "string" ? subtype : "";
+  if (c === "Accidente") return "ACCIDENT";
+  if (c === "Obras") return "ROADWORK";
+  if (c === "Meteorológicos" || ["Niebla", "Hielo", "Nevada", "Inundación"].includes(s)) return "WEATHER";
+  if (c === "Restricciones de circulación") {
+    return ["Carretera cortada", "Sentido cortado", "Carril cortado", "Corte móvil"].includes(t) ? "ROAD_CLOSURE" : "UNKNOWN";
+  }
+  if (s === "Congestión") return "CONGESTION";
+  if (["Vehículo detenido", "Otros obstáculos"].includes(s)) return "OBSTRUCTION";
+  if (["Desprendimientos", "Vehículo ardiendo", "Mercancías peligrosas"].includes(s)) return "HAZARD";
+  // In particular, "Daños en la vía" is not promoted to a physical infrastructure defect.
+  return "UNKNOWN";
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
+  readonly sourceId = "dgt-ettraffic";
+  readonly parserVersion = "dgt-ettraffic-json-v1";
+
+  supports(contentType: string): boolean {
+    return /text\/plain|application\/json|octet-stream/i.test(contentType);
+  }
+
+  async parse(input: RawRecordForParsing): Promise<ParseResult<DgtEtrafficEvent>> {
+    const decoded = decodePayload(input.payload);
+    let document: unknown;
+    try { document = JSON.parse(decoded); } catch { throw new Error("Decoded DGT eTraffic response is not valid JSON"); }
+    if (!document || typeof document !== "object" || !Array.isArray((document as { situationsRecords?: unknown }).situationsRecords)) {
+      throw new Error("DGT eTraffic document does not contain a situationsRecords array");
+    }
+
+    const items = (document as { situationsRecords: unknown[] }).situationsRecords;
+    const records: DgtEtrafficEvent[] = [];
+    const rejected: ParseResult<DgtEtrafficEvent>["rejected"] = [];
+    const warnings: ParseResult<DgtEtrafficEvent>["warnings"] = [];
+
+    for (const [index, item] of items.entries()) {
+      if (!item || typeof item !== "object") {
+        rejected.push({ code: "INVALID_ITEM", message: "Record is not an object" });
+        continue;
+      }
+      const row = item as Record<string, unknown>;
+      const externalId = asString(row.id);
+      if (!externalId) {
+        rejected.push({ code: "MISSING_EXTERNAL_ID", message: "Record has no stable DGT id" });
+        continue;
+      }
+      const geometry = parseGeometry(row.geometria);
+      if (row.geometria != null && !geometry) {
+        warnings.push({ sourceItemId: externalId, code: "INVALID_OR_UNSUPPORTED_GEOMETRY", message: "Geometry was retained in provenance but not promoted to PostGIS" });
+      }
+      const cause = asString(row.causa);
+      const subcause = asString(row.subcausa);
+      const subtype = asString(row.subtipoVialidad);
+      const rawStatus = asString(row.estado);
+      const status = rawStatus === "active" ? "ACTIVE" : rawStatus === "cleared" ? "CLEARED" : rawStatus === "planned" ? "PLANNED" : "UNKNOWN";
+      const category = classify(cause, subcause, subtype);
+      if (category === "UNKNOWN") {
+        warnings.push({ sourceItemId: externalId, code: "UNMAPPED_CLASSIFICATION", message: "Provider classification retained without canonical category mapping" });
+      }
+      records.push({
+        externalId,
+        situationId: asString(row.situationId),
+        category,
+        title: [cause, subcause].filter(Boolean).join(" · ") || "DGT traffic situation",
+        description: [asString(row.carretera), asString(row.subtipoVialidad), asString(row.provinciaIni), asString(row.municipioIni)].filter(Boolean).join(" · ") || null,
+        status,
+        geometry,
+        roadName: asString(row.carretera),
+        province: asString(row.provinciaIni),
+        municipality: asString(row.municipioIni),
+        // fechaInicio is timezone-naive in the observed feed; preserve it verbatim.
+        sourceStartTime: asString(row.fechaInicio),
+        provenance: {
+          provider: "DGT eTraffic",
+          sourceItemIndex: index,
+          situationId: asString(row.situationId),
+          cause,
+          subcause,
+          roadType: asString(row.tipoVialidad),
+          roadSubtype: subtype,
+          caracter: asString(row.caracter),
+          serviceLevel: row.nivelServicio ?? null,
+          sourceStatus: rawStatus,
+          sourceStartTime: asString(row.fechaInicio),
+          sourceDirection: row.sentido ?? null,
+          orientation: row.orientacion ?? null,
+          toward: row.hacia ?? null,
+          carriageway: row.carriageway ?? null,
+          lanes: row.carril ?? null,
+          pkStart: row.pkIni ?? null,
+          pkEnd: row.pkFin ?? null,
+          provinceStart: row.provinciaIni ?? null,
+          municipalityStart: row.municipioIni ?? null,
+          provinceEnd: row.provinciaFin ?? null,
+          municipalityEnd: row.municipioFin ?? null,
+          sourceGeometry: row.geometria ?? null
+        }
+      });
+    }
+    return { records, rejected, warnings, sourceItemCount: items.length };
+  }
+}
