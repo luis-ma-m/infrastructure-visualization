@@ -47,9 +47,14 @@ test("observability APIs are paginated and do not expose raw payloads or secrets
   const sources = await readFile(new URL("../src/app/api/v1/observability/sources/route.ts", import.meta.url), "utf8");
   const runs = await readFile(new URL("../src/app/api/v1/observability/runs/route.ts", import.meta.url), "utf8");
   const alerts = await readFile(new URL("../src/app/api/v1/observability/alerts/route.ts", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../workers/ingestion-worker.mjs", import.meta.url), "utf8");
   assert.match(sources, /limit must be an integer/);
   assert.match(runs, /LIMIT \$\{values\.length \+ 1\} OFFSET/);
   assert.match(alerts, /notificationsConfigured: false/);
+  assert.match(worker, /ON CONFLICT \(source_id, alert_type, fingerprint\) DO UPDATE/);
+  assert.match(worker, /status = 'RESOLVED'/);
+  assert.match(worker, /REPEATED_FAILURES/);
+  assert.match(worker, /HIGH_REJECTION_RATE/);
   for (const route of [sources, runs, alerts]) {
     assert.doesNotMatch(route, /payload_bytes|payload_text|payload_json|INGESTION_API_TOKEN|DATABASE_URL/);
   }
