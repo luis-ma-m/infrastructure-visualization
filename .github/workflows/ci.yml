@@ -127,7 +127,7 @@ jobs:
               [cameraHash, cameraRaw]
             );
             await client.query(
-              "INSERT INTO traffic_cameras (source_id, raw_record_id, external_id, latitude, longitude, geometry, image_url) VALUES ('dgt-cameras', $1, '2', 42.0676, -4.2227, ST_SetSRID(ST_MakePoint(-4.2227, 42.0676), 4326), 'https://etraffic.dgt.es/camarasEtraffic/2.jpg')",
+              "INSERT INTO traffic_cameras (source_id, raw_record_id, external_id, latitude, longitude, geometry, image_url, image_external_id) VALUES ('dgt-cameras', $1, '2', 42.0676, -4.2227, ST_SetSRID(ST_MakePoint(-4.2227, 42.0676), 4326), 'https://etraffic.dgt.es/camarasEtraffic/2.jpg', '2')",
               [cameraCapture.rows[0].id]
             );
             const cameraGeometry = await client.query("SELECT ST_SRID(geometry) AS srid FROM traffic_cameras WHERE external_id = '2'");
