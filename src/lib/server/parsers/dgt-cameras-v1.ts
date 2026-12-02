@@ -52,7 +52,7 @@ export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
       const idNumber = externalId ? Number(externalId) : NaN;
       const latitude = numberValue(row.latitud);
       const longitude = numberValue(row.longitud);
-      if (!externalId || !Number.isInteger(idNumber) || idNumber < 2) {
+      if (!externalId || !Number.isSafeInteger(idNumber) || idNumber < 2) {
         rejected.push({ code: "INVALID_CAMERA_ID", message: "Camera id must be an integer greater than or equal to 2" });
         continue;
       }
@@ -66,7 +66,7 @@ export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
         rejected.push({ sourceItemId: externalId, code: "INVALID_IMAGE_URL", message: "Camera image URL is invalid" });
         continue;
       }
-      if (image.protocol !== "https:" || image.hostname !== "etraffic.dgt.es" || image.pathname !== `/camarasEtraffic/${idNumber}.jpg`) {
+      if (image.protocol !== "https:" || image.hostname !== "etraffic.dgt.es" || image.username || image.password || image.search || image.hash || image.pathname !== `/camarasEtraffic/${idNumber}.jpg`) {
         rejected.push({ sourceItemId: externalId, code: "UNAPPROVED_IMAGE_URL", message: "Camera image URL is outside the DGT camera host and id path" });
         continue;
       }
