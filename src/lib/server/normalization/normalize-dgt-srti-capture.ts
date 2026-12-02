@@ -1,6 +1,6 @@
 import { getPool } from "../db.ts";
 import { DgtSrtiRdfParserV1 } from "../parsers/dgt-srti-rdf-v1.ts";
-export interface SrtiRawRecordRow { id:string;source_id:string;ingestion_run_id:string|null;payload_bytes:Buffer;content_type:string;fetched_at:Date|string;source_updated_at:Date|string|null; }
+export interface SrtiRawRecordRow { id:string;source_id:string;ingestion_run_id:string|null;payload_bytes:Buffer;content_type:string;content_hash:string;fetched_at:Date|string;source_updated_at:Date|string|null; }
 export async function normalizeDgtSrtiCapture(row:SrtiRawRecordRow){
  const parser=new DgtSrtiRdfParserV1();
  if(!parser.supports(row.content_type))throw Error("DGT SRTI capture content type is not supported");
@@ -27,9 +27,9 @@ export async function normalizeDgtSrtiCapture(row:SrtiRawRecordRow){
    await client.query("COMMIT");return{rawRecordId:row.id,sourceId:"dgt-srti",parserVersion:parser.parserVersion,sourceItems:parsed.sourceItemCount,accepted:parsed.records.length,rejected:parsed.rejected.length,warnings:parsed.warnings.length,skippedStaleCapture:true,eventsInserted:0,eventsUpdated:0,historySnapshotsInserted:0,diagnostics:{rejected:parsed.rejected,warnings:parsed.warnings}};
   }
   for(const event of parsed.records){
-   const snapshot={...event,sourceId:"dgt-srti",parserVersion:parser.parserVersion,rawRecordId:row.id};
+   const snapshot={...event,sourceId:"dgt-srti",parserVersion:parser.parserVersion,rawRecordId:row.id,contentHash:row.content_hash};
    const sql="INSERT INTO road_events(source_id,raw_record_id,external_id,category,title,description,severity,status,geometry,country_code,administrative_area,occurred_at,published_at,source_updated_at,expected_end_at,parser_version,provenance) VALUES('dgt-srti',$1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::text IS NULL THEN NULL ELSE ST_GeomFromText($8,4326) END,'ES',$9,$10,$11,$12,$13,$14,$15::jsonb) ON CONFLICT(source_id,external_id) WHERE external_id IS NOT NULL DO UPDATE SET raw_record_id=EXCLUDED.raw_record_id,category=EXCLUDED.category,title=EXCLUDED.title,description=EXCLUDED.description,severity=EXCLUDED.severity,status=EXCLUDED.status,geometry=EXCLUDED.geometry,administrative_area=EXCLUDED.administrative_area,occurred_at=EXCLUDED.occurred_at,published_at=EXCLUDED.published_at,source_updated_at=EXCLUDED.source_updated_at,expected_end_at=EXCLUDED.expected_end_at,parser_version=EXCLUDED.parser_version,provenance=EXCLUDED.provenance,updated_at=now() RETURNING id,(xmax=0) AS inserted";
-   const saved=await client.query(sql,[row.id,event.externalId,event.category,event.title,event.description,event.severity,event.status,event.geometryWkt,event.administrativeArea,event.occurredAt,event.publishedAt,event.sourceUpdatedAt,event.expectedEndAt,parser.parserVersion,JSON.stringify({...event.provenance,sourceId:"dgt-srti",externalId:event.externalId,rawRecordId:row.id,parserVersion:parser.parserVersion})]);
+   const saved=await client.query(sql,[row.id,event.externalId,event.category,event.title,event.description,event.severity,event.status,event.geometryWkt,event.administrativeArea,event.occurredAt,event.publishedAt,event.sourceUpdatedAt,event.expectedEndAt,parser.parserVersion,JSON.stringify({...event.provenance,sourceId:"dgt-srti",externalId:event.externalId,rawRecordId:row.id,contentHash:row.content_hash,parserVersion:parser.parserVersion})]);
    const eventId=String(saved.rows[0].id);if(saved.rows[0].inserted)inserted++;else updated++;
    const history=await client.query("INSERT INTO road_event_history(road_event_id,raw_record_id,parser_version,normalized_snapshot) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(road_event_id,raw_record_id,parser_version) DO NOTHING RETURNING id",[eventId,row.id,parser.parserVersion,JSON.stringify(snapshot)]);
    if(history.rowCount)historyInserted++;
