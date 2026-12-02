@@ -42,3 +42,16 @@ export interface DataSource {
   lastUpdated?: string;
   description: string;
 }
+
+
+export interface TrafficCamera {
+  externalId: string;
+  roadName: string | null;
+  kilometerPoint: number | null;
+  direction: string | null;
+  latitude: number;
+  longitude: number;
+  provinceCode: string | null;
+  sourceDate: string | null;
+  imageUrl: string;
+}
