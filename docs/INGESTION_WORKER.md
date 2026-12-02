@@ -28,7 +28,8 @@ Required environment variables:
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string for scheduler, jobs and leases |
-| `API_BASE_URL` | Fixed base URL of the deployed application, e.g. `https://your-preview.example` |
+| `API_BASE_URL` | Fixed HTTPS origin of the deployed application, e.g. `https://your-preview.example` |
+| `API_ALLOWED_HOSTS` | Comma-separated exact hostname allowlist; the worker refuses any API origin not in this list |
 | `INGESTION_API_TOKEN` | Server-side bearer token accepted by the ingestion routes |
 
 Optional:
