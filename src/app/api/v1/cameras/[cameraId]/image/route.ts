@@ -1,15 +1,33 @@
 import { NextResponse } from "next/server";
+import { getPool } from "@/lib/server/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, context: { params: Promise<{ cameraId: string }> }) {
   const { cameraId } = await context.params;
-  if (!/^\d{1,8}$/.test(cameraId) || Number(cameraId) < 2) {
+  if (!/^\\d{1,8}$/.test(cameraId) || Number(cameraId) < 2) {
     return NextResponse.json({ error: "Invalid camera id." }, { status: 400 });
   }
+
+  let imageId: string;
   try {
-    const upstream = await fetch(`https://etraffic.dgt.es/camarasEtraffic/${Number(cameraId)}.jpg`, {
+    const camera = await getPool().query(
+      "SELECT image_external_id FROM traffic_cameras WHERE source_id = 'dgt-cameras' AND external_id = $1",
+      [cameraId]
+    );
+    if (!camera.rowCount) return new NextResponse(null, { status: 404 });
+    imageId = String(camera.rows[0].image_external_id);
+  } catch {
+    return NextResponse.json({ error: "Camera catalogue is unavailable." }, { status: 503 });
+  }
+
+  if (!/^\\d{1,8}$/.test(imageId) || !Number.isSafeInteger(Number(imageId)) || Number(imageId) < 2) {
+    return NextResponse.json({ error: "Camera image reference is invalid." }, { status: 502 });
+  }
+
+  try {
+    const upstream = await fetch(`https://etraffic.dgt.es/camarasEtraffic/${imageId}.jpg`, {
       headers: { accept: "image/jpeg", "user-agent": "RoadIntelligencePlatform/0.1" },
       redirect: "error",
       signal: AbortSignal.timeout(12_000),
