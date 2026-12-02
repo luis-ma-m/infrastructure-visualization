@@ -78,3 +78,8 @@ The endpoint is authenticated and only registered for `dgt-srti`. The connector 
 The connector's metadata follows the DGT SRTI listing in the National Access Point: RDF/Linked Data DATEX II, Spain excluding Catalonia and the Basque Country, an advertised refresh interval of up to five minutes, and Creative Commons Attribution listed as the license. Check the current DGT legal terms and the exact license version before redistribution or commercial use. The NAP's publication of a resource does not guarantee that the endpoint is reachable at every moment.
 
 No scheduled polling is enabled by this change. Run the endpoint manually until retry policy, operational monitoring and normalization are ready.
+
+
+### HTTP timestamps and source timestamps
+
+The DGT SRTI connector preserves the HTTP `Last-Modified` response header in the raw capture's transport metadata. It deliberately leaves `raw_records.source_updated_at` NULL: the HTTP header has not been verified to represent the provider's underlying source-update timestamp. Do not promote transport headers into source semantics without provider documentation or independent validation.
