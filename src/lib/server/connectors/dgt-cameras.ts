@@ -72,7 +72,11 @@ export class DgtCameraCatalogConnector implements DataSourceConnector {
     const checkedAt = new Date();
     const started = Date.now();
     try {
-      const response = await fetch(ENDPOINT, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(15_000) });
+      let response = await fetch(ENDPOINT, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(15_000) });
+      if (response.status === 405 || response.status === 501) {
+        response = await fetch(ENDPOINT, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+        await response.body?.cancel();
+      }
       return { healthy: response.ok, checkedAt, statusCode: response.status, latencyMs: Date.now() - started };
     } catch (error) {
       return { healthy: false, checkedAt, latencyMs: Date.now() - started, error: error instanceof Error ? error.message : "Unknown error" };
