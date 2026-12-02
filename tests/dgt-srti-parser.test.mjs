@@ -20,6 +20,14 @@ test("DGT SRTI parser rejects empty, malformed, DTD-bearing and unrecognizable R
  await assert.rejects(()=>parser.parse(input(Buffer.from('<!DOCTYPE rdf:RDF [<!ENTITY x SYSTEM "file:///etc/passwd">]><rdf:RDF/>'))),/DTD and entity declarations/);
  await assert.rejects(()=>parser.parse(input(Buffer.from("<rdf:RDF/>"))),/no recognizable SituationRecord/);
 });
+test("DGT SRTI parser refuses unknown CRS and out-of-range WKT coordinates",async()=>{
+ const unknownCrs=Buffer.from(fixture.toString("utf8").replace("POINT(-3.7038 40.4168)","SRID=3857;POINT(-3.7038 40.4168)"));
+ const badCoordinate=Buffer.from(fixture.toString("utf8").replace("POINT(-3.7038 40.4168)","POINT(-3.7038 140.4168)"));
+ const first=await parser.parse(input(unknownCrs));
+ const second=await parser.parse(input(badCoordinate));
+ assert.equal(first.records.find(e=>e.category==="ACCIDENT")?.geometryWkt,null);
+ assert.equal(second.records.find(e=>e.category==="ACCIDENT")?.geometryWkt,null);
+});
 test("DGT SRTI parser requires RDF/XML media types",async()=>{
  assert.equal(parser.supports("application/rdf+xml; charset=utf-8"),true);assert.equal(parser.supports("application/json"),false);
  await assert.rejects(()=>parser.parse(input(fixture,"application/json")),/requires RDF\/XML/);
