@@ -73,8 +73,8 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
               "WEATHER", "#5eafff", "ROAD_CLOSURE", "#bd8cff",
               "#45d6cf"
             ],
-            "circle-stroke-width": 1.5,
-            "circle-stroke-color": "#f2f6fa"
+            "circle-stroke-width": ["case", ["boolean", ["get", "selected"], false], 3, 1.5],
+            "circle-stroke-color": ["case", ["boolean", ["get", "selected"], false], "#ffffff", "#f2f6fa"]
           }
         });
         map.on("click", "road-event-points", (event) => {
@@ -97,8 +97,8 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3.5, 12, 6],
           "circle-color": "#45c6a5",
-          "circle-stroke-width": 1.5,
-          "circle-stroke-color": "#e9fff8"
+          "circle-stroke-width": ["case", ["boolean", ["get", "selected"], false], 3, 1.5],
+          "circle-stroke-color": ["case", ["boolean", ["get", "selected"], false], "#ffffff", "#e9fff8"]
         }
       });
       map.on("click", "traffic-camera-points", (event) => {
@@ -128,14 +128,13 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
           type: "Feature" as const,
           id: camera.externalId,
           geometry: { type: "Point" as const, coordinates: [camera.longitude, camera.latitude] },
-          properties: { id: camera.externalId }
+          properties: { id: camera.externalId, selected: camera.externalId === selectedCameraId }
         }))
       });
       if (map.getLayer("traffic-camera-points")) {
         map.setLayoutProperty("traffic-camera-points", "visibility", showCameras ? "visible" : "none");
-        map.setPaintProperty("traffic-camera-points", "circle-radius", [
-          "case", ["==", ["get", "id"], selectedCameraId ?? ""], 9, ["interpolate", ["linear"], ["zoom"], 3, 3.5, 12, 6]
-        ]);
+        // Keep zoom as the top-level expression. Selection is highlighted via the
+        // data-driven stroke properties defined on the layer.
       }
       source.setData({
         type: "FeatureCollection",
@@ -146,13 +145,10 @@ export function RoadMap({ events, cameras, selectedCameraId, onSelectCamera, sho
           properties: { id: event.id, category: event.category, selected: event.id === selectedId }
         }))
       });
-      if (map.getLayer("road-event-points")) {
-        map.setPaintProperty("road-event-points", "circle-radius", [
-          "case", ["==", ["get", "id"], selectedId ?? ""], 9, ["interpolate", ["linear"], ["zoom"], 2, 3.5, 10, 6]
-        ]);
-      }
+      // Selection is represented by a data-driven stroke, avoiding nested zoom
+      // expressions (MapLibre only permits zoom at the top level of step/interpolate).
       if (map.getLayer("road-event-halo")) {
-        map.setPaintProperty("road-event-halo", "visibility", showHeatmap ? "visible" : "none");
+        map.setLayoutProperty("road-event-halo", "visibility", showHeatmap ? "visible" : "none");
       }
       // The basemap road visibility is controlled conservatively: keep labels and context visible.
       const styleLayers = map.getStyle().layers ?? [];
