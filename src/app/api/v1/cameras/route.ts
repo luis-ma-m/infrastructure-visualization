@@ -61,7 +61,15 @@ export async function GET(request: Request) {
       truncated: (result.rowCount ?? 0) > limit,
       catalogue: catalogue.rows[0]
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
-  } catch {
+  } catch (error) {
+    const dbError = error && typeof error === "object" ? error : {};
+    console.error("GET /api/v1/cameras failed", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      code: "code" in dbError ? dbError.code : undefined,
+      constraint: "constraint" in dbError ? dbError.constraint : undefined,
+      table: "table" in dbError ? dbError.table : undefined,
+      column: "column" in dbError ? dbError.column : undefined
+    });
     return NextResponse.json({ error: "Camera catalogue is unavailable. Check DGT camera ingestion and database connectivity." }, { status: 503 });
   }
 }
