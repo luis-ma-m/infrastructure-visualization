@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final]
+    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization]
   push:
     branches: [main, integration/road-intelligence, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final]
 permissions:
