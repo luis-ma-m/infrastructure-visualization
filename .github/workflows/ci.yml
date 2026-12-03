@@ -335,7 +335,6 @@ jobs:
             -e API_BASE_URL="https://localhost" \
             -e API_ALLOWED_HOSTS="localhost" \
             -e INGESTION_API_TOKEN="ci-only-not-a-real-secret" \
-            -e DATABASE_SSL="true" \
             road-intelligence-worker:ci --once | tee worker-one-shot.log
           grep "Worker stopped cleanly" worker-one-shot.log
       - name: Check worker syntax when present
