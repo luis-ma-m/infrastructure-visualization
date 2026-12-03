@@ -18,6 +18,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "A valid indicatorCode is required." }, { status: 400 });
   }
   const periodEnd = params.get("periodEnd");
+  const dimensionKey = params.get("dimensionKey");
+  const dimensionValue = params.get("dimensionValue");
+  if ((dimensionKey && !/^[a-zA-Z0-9_-]{1,60}$/.test(dimensionKey)) || (dimensionKey && !dimensionValue) || (!dimensionKey && dimensionValue)) {
+    return NextResponse.json({ error: "dimensionKey and dimensionValue must be supplied together." }, { status: 400 });
+  }
   const year = periodEnd ? Number(periodEnd.slice(0, 4)) : null;
   if (periodEnd && (!/^\d{4}(?:-\d{2}-\d{2})?$/.test(periodEnd) || !Number.isInteger(year))) {
     return NextResponse.json({ error: "periodEnd must be YYYY or YYYY-MM-DD." }, { status: 400 });
@@ -25,7 +30,11 @@ export async function GET(request: NextRequest) {
   try {
     const values: unknown[] = [datasetId, indicatorCode];
     let yearFilter = "";
-    if (year) { values.push(year); yearFilter = " AND period_year <= $" + values.length; }
+    if (dimensionKey && dimensionValue) {
+      values.push(dimensionKey, dimensionValue);
+      yearFilter += " AND o.dimensions ->> $" + (values.length - 1) + " = $" + values.length;
+    }
+    if (year) { values.push(year); yearFilter += " AND o.period_year <= $" + values.length; }
     const result = await getPool().query(`
       WITH latest AS (
         SELECT DISTINCT ON (a.code)
