@@ -34,7 +34,14 @@ const navItems = [
 
 
 const emptyRoadSegments: RoadSegmentFeatureCollection = { type: "FeatureCollection", features: [] };
-const emptyTerritorialIndicators = { type: "FeatureCollection" as const, features: [] };
+type TerritorialIndicators = {
+  type: "FeatureCollection";
+  features: Array<{
+    type: "Feature"; id?: string; geometry: unknown;
+    properties: { areaCode: string; areaName: string; value: number; normalizedValue?: number | null; unit?: string | null; year?: number; dimensions?: Record<string, unknown> };
+  }>;
+};
+const emptyTerritorialIndicators: TerritorialIndicators = { type: "FeatureCollection", features: [] };
 const territorialIndicatorCodes: Record<string, string> = { "pavement-deterioration": "pavement_deterioration_share", "high-capacity-network": "high_capacity_network_length" };
 
 function mapApiEvent(row: Record<string, unknown>): RoadEvent {
@@ -131,7 +138,7 @@ export function RoadIntelligenceApp() {
   const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>([]);
   const [sourceRegistryFailed, setSourceRegistryFailed] = useState(false);
   const [territorialDataset, setTerritorialDataset] = useState("pavement-deterioration");
-  const [territorialIndicators, setTerritorialIndicators] = useState(emptyTerritorialIndicators);
+  const [territorialIndicators, setTerritorialIndicators] = useState<TerritorialIndicators>(emptyTerritorialIndicators);
   const [showTerritorialIndicators, setShowTerritorialIndicators] = useState(true);
   const [territorialError, setTerritorialError] = useState(false);
 
@@ -198,7 +205,7 @@ export function RoadIntelligenceApp() {
     fetch("/api/v1/indicators/territories?" + params, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Territorial indicator API unavailable");
-        return response.json() as Promise<typeof emptyTerritorialIndicators>;
+        return response.json() as Promise<TerritorialIndicators>;
       })
       .then((payload) => {
         if (!controller.signal.aborted) { setTerritorialIndicators(payload); setTerritorialError(false); }
