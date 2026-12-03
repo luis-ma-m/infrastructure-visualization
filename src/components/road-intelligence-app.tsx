@@ -308,7 +308,7 @@ export function RoadIntelligenceApp() {
             {territorialDataset === "pavement-deterioration" && <>
               <label className="field-label" htmlFor="territorial-severity">Pavement severity</label>
               <select id="territorial-severity" value={territorialSeverity} onChange={(event) => setTerritorialSeverity(event.target.value)}>
-                <option value="Grave">Severe</option><option value="Moderado">Moderate</option><option value="Nulo o leve">None or slight</option>
+                <option value="Grave">Severe</option><option value="Muy grave">Very severe</option><option value="Moderado">Moderate</option><option value="Nulo o leve">None or slight</option>
               </select>
             </>}
             <button className={`layer-toggle ${showTerritorialIndicators ? "layer-on" : ""}`} onClick={() => setShowTerritorialIndicators(!showTerritorialIndicators)}><span className="layer-swatch" style={{background:"#2ca25f"}}/><span>Show CCAA choropleth</span><span className="toggle"><i/></span></button>
