@@ -59,7 +59,7 @@ It requires `DATABASE_URL`, Python 3 and the existing Node `pg` dependency. The 
 
 ## Geometry and attribution
 
-CCAA display geometry is sourced from Eurostat GISCO NUTS 2024, level 2, 1:10M, EPSG:4326. It is suitable for a national-scale thematic overview, not cadastral or legal boundary work. The importer stores the geometry source and version with each area. Map attribution must retain **Eurostat GISCO, NUTS 2024**.
+CCAA display geometry is sourced from Eurostat GISCO NUTS 2024, level 2, 1:10M, EPSG:4326. The importer stores 17 autonomous communities and the two autonomous cities (Ceuta and Melilla) as separate administrative-area types. The two cities are not included in the CCAA choropleth. It is suitable for a national-scale thematic overview, not cadastral or legal boundary work. The importer stores the geometry source and version with each area. Map attribution must retain **Eurostat GISCO, NUTS 2024**.
 
 For legal/administrative boundary precision, the official IGN/CNIG boundary product remains the preferred future upgrade. Its current download is much larger and carries mandatory IGN attribution under CC-BY 4.0.
 
