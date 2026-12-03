@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DgtEtrafficParserV1 } from "../src/lib/server/parsers/dgt-ettraffic-v1.ts";
+import { DgtEtrafficConnector, DGT_ETRAFFIC_FILTERS } from "../src/lib/server/connectors/dgt-ettraffic.ts";
 
 const parser = new DgtEtrafficParserV1();
 
@@ -121,4 +122,31 @@ test("DGT eTraffic parser supports the endpoint's text and JSON response media t
   assert.equal(parser.supports("application/json"), true);
   assert.equal(parser.supports("application/octet-stream"), true);
   assert.equal(parser.supports("application/rdf+xml"), false);
+});
+
+test("DGT eTraffic connector calls the direct endpoint with the full web filter contract", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl;
+  let requestOptions;
+  const rawBody = Buffer.from("provider-base64-response");
+  globalThis.fetch = async (url, options) => {
+    requestUrl = String(url);
+    requestOptions = options;
+    return new Response(rawBody, {
+      status: 200,
+      headers: { "content-type": "text/plain; charset=utf-8" }
+    });
+  };
+  try {
+    const connector = new DgtEtrafficConnector();
+    const capture = await connector.fetchLatest();
+    assert.equal(requestUrl, "https://etraffic.dgt.es/etrafficWEB/api/cache/getFilteredData");
+    assert.equal(requestOptions.method, "POST");
+    assert.deepEqual(JSON.parse(requestOptions.body), DGT_ETRAFFIC_FILTERS);
+    assert.deepEqual(capture.payload, rawBody);
+    assert.match(capture.contentType, /text\/plain/);
+    assert.equal(capture.metadata.httpStatus, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
