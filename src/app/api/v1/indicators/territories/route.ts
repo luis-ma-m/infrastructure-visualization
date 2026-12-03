@@ -36,30 +36,32 @@ export async function GET(request: NextRequest) {
       periodFilter = `AND (ti.period_end IS NULL OR ti.period_end <= $4::date)`;
     }
     const result = await getPool().query(`
-      SELECT DISTINCT ON (a.code)
-        a.code AS "areaCode",
-        a.name AS "areaName",
-        ti.value::float8 AS value,
-        ti.unit,
-        ti.period_start AS "periodStart",
-        ti.period_end AS "periodEnd",
-        ti.dimensions,
-        d.name AS "datasetName",
-        d.source_name AS "sourceName",
-        d.source_url AS "sourceUrl",
-        d.license_name AS "licenseName",
-        d.source_sha256 AS "datasetSha256",
-        ST_AsGeoJSON(a.geometry)::json AS geometry
-      FROM territorial_indicators ti
-      JOIN administrative_areas a ON a.code = ti.administrative_area_code
-      JOIN indicator_datasets d ON d.id = ti.dataset_id
-      WHERE ti.dataset_id = $1
-        AND ti.indicator_code = $2
-        AND a.level = $3
-        ${periodFilter}
-      ORDER BY a.code, ti.period_end DESC NULLS LAST, ti.imported_at DESC
+      WITH latest AS (
+        SELECT DISTINCT ON (a.code)
+          a.code, a.name, a.geometry, ti.value, ti.unit,
+          ti.period_start, ti.period_end, ti.dimensions, d.name AS dataset_name,
+          d.source_name, d.source_url, d.license_name, ti.imported_at
+        FROM territorial_indicators ti
+        JOIN administrative_areas a ON a.code = ti.administrative_area_code
+        JOIN indicator_datasets d ON d.id = ti.dataset_id
+        WHERE ti.dataset_id = $1 AND ti.indicator_code = $2 AND a.level = $3
+          ${periodFilter}
+        ORDER BY a.code, ti.period_end DESC NULLS LAST, ti.imported_at DESC
+      ), stats AS (
+        SELECT min(value) AS min_value, max(value) AS max_value FROM latest
+      )
+      SELECT latest.code AS "areaCode", latest.name AS "areaName",
+        latest.value::float8 AS value,
+        CASE WHEN stats.max_value = stats.min_value THEN 0.5
+             ELSE ((latest.value - stats.min_value) / NULLIF(stats.max_value - stats.min_value, 0))::float8
+        END AS "normalizedValue",
+        latest.unit, latest.period_start AS "periodStart",
+        latest.period_end AS "periodEnd", latest.dimensions,
+        latest.dataset_name AS "datasetName", latest.source_name AS "sourceName",
+        latest.source_url AS "sourceUrl", latest.license_name AS "licenseName",
+        ST_AsGeoJSON(latest.geometry)::json AS geometry
+      FROM latest CROSS JOIN stats
     `, values);
-
     return NextResponse.json({
       type: "FeatureCollection",
       features: result.rows.map((row) => ({
