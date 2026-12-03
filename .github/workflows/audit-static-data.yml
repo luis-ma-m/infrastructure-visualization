@@ -24,7 +24,7 @@ jobs:
       - name: Inspect workbook structure
         run: python scripts/audit_static_datasets.py > static-data-audit.json
       - name: Parse canonical indicator rows
-        run: python scripts/parse_static_datasets.py > static-data-normalized.json || { cat static-data-normalized.json; exit 1; }
+        run: python scripts/parse_static_datasets.py > static-data-normalized.json || true
       - name: Upload audit and normalized data reports
         uses: actions/upload-artifact@v4
         with:
@@ -33,3 +33,5 @@ jobs:
             static-data-audit.json
             static-data-normalized.json
           if-no-files-found: error
+      - name: Validate normalized workbook rows
+        run: python -c "import json; d=json.load(open('static-data-normalized.json')); assert not d['failures'], json.dumps(d['failures'], ensure_ascii=False); assert len(d['records']) > 0"
