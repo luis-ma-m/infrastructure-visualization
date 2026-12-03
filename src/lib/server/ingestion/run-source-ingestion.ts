@@ -136,15 +136,17 @@ export async function runSourceIngestion(connector: DataSourceConnector, idempot
           contentHash, capture.contentType, capture.payload, capture.payload.toString("utf8")]
       );
       result.rawRecordId = String(raw.rows[0].id);
-      // SRTI is a two-stage pipeline: keep the ingestion run open until its
-      // immutable raw capture has been normalized successfully or failed terminally.
       await persistClient.query(
         `UPDATE ingestion_runs
          SET finished_at = CASE WHEN $3 THEN NULL ELSE now() END,
              status = CASE WHEN $3 THEN 'RUNNING' ELSE 'SUCCEEDED' END,
              records_fetched = 1, records_inserted = 1, metadata = $2::jsonb
          WHERE id = $1`,
-        [runId, JSON.stringify(capture.metadata), connector.sourceId === "dgt-srti"]
+        [
+          runId,
+          JSON.stringify({ ...capture.metadata, normalizationPending: ["dgt-ettraffic", "dgt-cameras", "dgt-srti"].includes(connector.sourceId) }),
+          ["dgt-ettraffic", "dgt-cameras", "dgt-srti"].includes(connector.sourceId)
+        ]
       );
       await persistClient.query(
         `UPDATE data_sources SET integration_status = 'ACTIVE', last_success_at = now(),

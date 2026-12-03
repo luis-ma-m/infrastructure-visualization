@@ -1,9 +1,9 @@
 name: CI
 on:
   pull_request:
-    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, fix/dgt-srti-final-audit]
+    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, feat/dgt-ettraffic-primary, fix/dgt-srti-final-audit]
   push:
-    branches: [main, integration/road-intelligence, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, fix/dgt-srti-final-audit]
+    branches: [main, integration/road-intelligence, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, feat/dgt-ettraffic-primary, fix/dgt-srti-final-audit]
 permissions:
   contents: read
 jobs:
@@ -49,10 +49,10 @@ jobs:
               "0001_initial_schema.sql", "0002_dgt_srti_metadata.sql", "0003_versioned_event_history.sql",
               "0004_dgt_ettraffic_and_cameras.sql", "0005_source_consistent_event_captures.sql",
               "0006_durable_process_scheduler.sql", "0007_capture_idempotency_and_lease_tokens.sql",
-              "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql"
+              "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
-              throw new Error(`Expected migrations 0001–0009 in order; found: ${migrationFiles.join(", ")}`);
+              throw new Error(`Expected migrations 0001–0010 in order; found: ${migrationFiles.join(", ")}`);
             }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
@@ -69,23 +69,54 @@ jobs:
                 EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'raw_records_delete_immutable' AND NOT tgisinternal) AS raw_delete_protected,
                 to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
-                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,\n                to_regclass('public.source_alert_states') IS NOT NULL AS has_source_alert_states,
+                to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,
+                to_regclass('public.source_alert_states') IS NOT NULL AS has_source_alert_states,
                 to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
                 EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
+                (SELECT selected_for_new_incidents FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_selected,
+                (SELECT selected_for_new_incidents FROM data_sources WHERE id = 'dgt-srti') AS srti_selected,
+                (SELECT count(*)::int FROM data_sources WHERE selected_for_new_incidents = true) AS selected_source_count,
                 (SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_enabled,
+                (SELECT enabled FROM data_sources WHERE id = 'dgt-srti') AS srti_enabled,
+                (SELECT enabled FROM source_process_schedules WHERE source_id = 'dgt-ettraffic' AND process_type = 'CAPTURE') AS etraffic_schedule_enabled,
+                (SELECT interval_seconds FROM source_process_schedules WHERE source_id = 'dgt-ettraffic' AND process_type = 'CAPTURE') AS etraffic_interval_seconds,
                 (SELECT enabled FROM data_sources WHERE id = 'dgt-cameras') AS cameras_enabled,
                 (SELECT redistribution_allowed FROM data_sources WHERE id = 'dgt-cameras') AS cameras_redistribution,
                 (SELECT license_name FROM data_sources WHERE id = 'dgt-srti') AS dgt_license,
                 (SELECT polling_interval_seconds FROM data_sources WHERE id = 'dgt-srti') AS dgt_polling_interval
             `);
             const checks = result.rows[0];
-            if (!checks.postgis_version || !checks.has_raw_records || !checks.has_event_history ||
-                !checks.raw_bytes_required || !checks.raw_delete_protected || !checks.versioned_history_key ||
-                !checks.has_traffic_cameras || !checks.has_source_alert_states || !checks.has_source_capture_key || !checks.has_source_consistency_fk ||
-                checks.etraffic_enabled !== false || checks.cameras_enabled !== false ||
-                checks.cameras_redistribution !== null ||
-                checks.dgt_license !== 'Creative Commons Attribution (version not specified by NAP)' ||
-                checks.dgt_polling_interval !== 300) {
+            const migrationAssertions = {
+              postgis_version: Boolean(checks.postgis_version),
+              has_raw_records: checks.has_raw_records === true,
+              has_event_history: checks.has_event_history === true,
+              raw_bytes_required: checks.raw_bytes_required === true,
+              raw_delete_protected: checks.raw_delete_protected === true,
+              versioned_history_key: checks.versioned_history_key === true,
+              has_traffic_cameras: checks.has_traffic_cameras === true,
+              has_source_alert_states: checks.has_source_alert_states === true,
+              has_source_capture_key: checks.has_source_capture_key === true,
+              has_source_consistency_fk: checks.has_source_consistency_fk === true,
+              etraffic_selected: checks.etraffic_selected === true,
+              srti_not_selected: checks.srti_selected === false,
+              only_one_selected_source: checks.selected_source_count === 1,
+              etraffic_disabled_until_operator_activation: checks.etraffic_enabled === false,
+              srti_disabled: checks.srti_enabled === false,
+              etraffic_schedule_exists_but_disabled: checks.etraffic_schedule_enabled === false,
+              etraffic_interval_is_five_minutes: checks.etraffic_interval_seconds === 300,
+              cameras_disabled: checks.cameras_enabled === false,
+              cameras_redistribution_unconfirmed: checks.cameras_redistribution === null,
+              srti_license_metadata_preserved: checks.dgt_license === 'Creative Commons Attribution (version not specified by NAP)',
+              srti_polling_metadata_preserved: checks.dgt_polling_interval === 300
+            };
+            const failedMigrationAssertions = Object.entries(migrationAssertions)
+              .filter(([, passed]) => !passed)
+              .map(([name]) => name);
+            if (failedMigrationAssertions.length) {
+              console.error("PostGIS migration verification failed", JSON.stringify({
+                failedAssertions: failedMigrationAssertions,
+                actualDatabaseValues: checks
+              }, null, 2));
               throw new Error("PostGIS migration verification failed");
             }
             const cameraColumns = await client.query(`
@@ -195,8 +226,13 @@ jobs:
               if (!processTables.rows[0].has_jobs || !processTables.rows[0].has_leases) {
                 throw new Error("Durable process scheduler migration is incomplete");
               }
-              const schedules = await client.query("SELECT count(*)::int AS enabled FROM source_process_schedules WHERE enabled = true");
-              if (schedules.rows[0].enabled !== 0) throw new Error("A source process schedule must remain disabled by default");
+              const schedules = await client.query("SELECT source_id, enabled, interval_seconds FROM source_process_schedules ORDER BY source_id");
+              const enabledSchedules = schedules.rows.filter((schedule) => schedule.enabled);
+              const etrafficSchedule = schedules.rows.find((schedule) => schedule.source_id === "dgt-ettraffic");
+              if (enabledSchedules.length !== 0 || !etrafficSchedule ||
+                  etrafficSchedule.enabled !== false || etrafficSchedule.interval_seconds !== 300) {
+                throw new Error("eTraffic schedule must exist at five-minute cadence but remain disabled; no source schedules may be enabled after migrations");
+              }
               const lockJob = await client.query(
                 "INSERT INTO source_process_jobs (source_id, process_type, idempotency_key) VALUES ('osm', 'CAPTURE', 'ci-atomic-lease-test') RETURNING id"
               );
