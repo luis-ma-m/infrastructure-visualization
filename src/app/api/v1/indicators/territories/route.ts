@@ -72,6 +72,7 @@ export async function GET(request: NextRequest) {
           areaCode: row.areaCode,
           areaName: row.areaName,
           value: row.value,
+          normalizedValue: row.normalizedValue,
           unit: row.unit,
           periodStart: row.periodStart,
           periodEnd: row.periodEnd,
