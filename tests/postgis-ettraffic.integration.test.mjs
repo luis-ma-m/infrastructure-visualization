@@ -18,10 +18,10 @@ after(async () => {
   }
 });
 
-function providerPayload({ cause, subcause, status = "active", coordinates = [-3.7038, 40.4168] }) {
+function providerPayload({ cause, subcause, status = "active", coordinates = [-3.7038, 40.4168], externalId = "integration-event" }) {
   const document = {
     situationsRecords: [{
-      id: "integration-event",
+      id: externalId,
       situationId: "integration-situation",
       causa: cause,
       subcausa: subcause,
@@ -156,13 +156,13 @@ test("PostGIS integration: eTraffic ingestion run stays RUNNING until normalizat
   const prior = await pool.query("SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic'");
   await pool.query("UPDATE data_sources SET enabled = true WHERE id = 'dgt-ettraffic'");
   try {
-    const payload = providerPayload({ cause: "Accidente", subcause: "Pipeline lifecycle" });
+    const payload = providerPayload({ cause: "Accidente", subcause: "Pipeline lifecycle", externalId: `lifecycle-${randomUUID()}` });
     const capture = await runSourceIngestion({
       sourceId: "dgt-ettraffic",
       fetchLatest: async () => ({
         payload: Buffer.from(payload, "utf8"),
         contentType: "text/plain; charset=utf-8",
-        fetchedAt: new Date("2026-12-03T10:05:00.000Z"),
+        fetchedAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
         sourceUpdatedAt: null,
         metadata: { provider: "integration-test" }
       })
