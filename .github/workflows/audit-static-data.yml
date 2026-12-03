@@ -1,0 +1,29 @@
+name: Audit Spanish static datasets
+
+on:
+  pull_request:
+    paths:
+      - "database/migrations/static_data/ES/**"
+      - "scripts/audit_static_datasets.py"
+      - ".github/workflows/audit-static-data.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Inspect workbook structure
+        run: python scripts/audit_static_datasets.py > static-data-audit.json
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: spain-static-data-audit
+          path: static-data-audit.json
+          if-no-files-found: error
