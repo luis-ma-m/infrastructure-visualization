@@ -1,4 +1,4 @@
-import type { ConnectorMetadata, DataSourceConnector, RawCapture, SourceHealth } from "./types";
+import type { ConnectorMetadata, DataSourceConnector, RawCapture, SourceHealth } from "./types.ts";
 
 const ENDPOINT = "https://etraffic.dgt.es/etrafficWEB/api/cache/getFilteredData";
 const ORIGIN = "https://etraffic.dgt.es";
