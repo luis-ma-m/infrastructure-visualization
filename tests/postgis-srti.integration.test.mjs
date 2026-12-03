@@ -11,6 +11,9 @@ const pool=databaseUrl?new Pool({connectionString:databaseUrl,max:4}):null;
 const integration={skip:!pool&&"DATABASE_URL is required for DGT SRTI PostGIS normalization tests"};
 after(async()=>{if(pool){await pool.end();await getPool().end();}});
 test("PostGIS integration: DGT SRTI raw RDF capture becomes map events and versioned history idempotently",integration,async()=>{
+ const sourceState=await pool.query("SELECT selected_for_new_incidents,enabled FROM data_sources WHERE id='dgt-srti'");
+ assert.equal(sourceState.rows[0].selected_for_new_incidents,false);
+ assert.equal(sourceState.rows[0].enabled,false,"historical SRTI normalization must not require source activation");
  const fixture=await readFile(new URL("./fixtures/dgt-srti-rdf-sample.xml",import.meta.url));
  const suffix=randomUUID();
  const payload=Buffer.from(fixture.toString("utf8").replaceAll("https://example.invalid/SituationRecord/accident-1","https://example.invalid/SituationRecord/accident-"+suffix).replaceAll("https://example.invalid/SituationRecord/unknown-1","https://example.invalid/SituationRecord/unknown-"+suffix));
