@@ -54,8 +54,8 @@ async function enqueueDueCaptures() {
         AND source.enabled = true
         AND schedule.next_run_at <= now()
       ORDER BY schedule.next_run_at
-      FOR UPDATE OF schedule SKIP LOCKED
       LIMIT 50
+      FOR UPDATE OF schedule SKIP LOCKED
     `);
     for (const row of due.rows) {
       const scheduledFor = new Date(row.next_run_at);
@@ -96,8 +96,8 @@ async function claimJob() {
           OR (job.status = 'PROCESSING' AND job.locked_until < now())
         )
       ORDER BY job.available_at, job.scheduled_for, job.created_at
-      FOR UPDATE OF job SKIP LOCKED
       LIMIT 10
+      FOR UPDATE OF job SKIP LOCKED
     `);
     for (const job of candidates.rows) {
       const leaseToken = randomUUID();
