@@ -119,16 +119,20 @@ jobs:
               }, null, 2));
               throw new Error("PostGIS migration verification failed");
             }
+            const requiredCameraColumns = [
+              "catalog_presence_status", "last_seen_in_catalog_at", "last_catalog_processed_at",
+              "image_status", "image_checked_at", "image_fetched_at", "image_etag",
+              "image_last_modified", "image_content_hash", "image_content_length", "image_error"
+            ];
             const cameraColumns = await client.query(`
-              SELECT
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'catalog_presence_status') AS has_catalog_presence,
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_status') AS has_image_status,
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_fetched_at') AS has_image_fetched_at,
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_etag') AS has_image_etag
+              SELECT column_name
+              FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'traffic_cameras'
             `);
-            if (cameraColumns.rows[0].has_catalog_presence &&
-                (!cameraColumns.rows[0].has_image_status || !cameraColumns.rows[0].has_image_fetched_at || !cameraColumns.rows[0].has_image_etag)) {
-              throw new Error("Camera freshness migration is incomplete");
+            const actualCameraColumns = new Set(cameraColumns.rows.map((row) => row.column_name));
+            const missingCameraColumns = requiredCameraColumns.filter((column) => !actualCameraColumns.has(column));
+            if (missingCameraColumns.length) {
+              throw new Error(`Camera catalogue schema is missing columns: ${missingCameraColumns.join(", ")}`);
             }
             const payload = Buffer.from("raw-payload-integrity-test");
             const hash = createHash("sha256").update(payload).digest("hex");
