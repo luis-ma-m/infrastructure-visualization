@@ -25,8 +25,11 @@ function decodePayload(payload: Buffer): string {
   if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
     throw new Error("DGT eTraffic payload is not valid Base64 text");
   }
+  if (encoded.length % 4 !== 0) throw new Error("DGT eTraffic payload is not canonical Base64");
   const bytes = Buffer.from(encoded, "base64");
-  if (!bytes.length) throw new Error("DGT eTraffic Base64 payload decoded to empty content");
+  if (!bytes.length || bytes.toString("base64") !== encoded) {
+    throw new Error("DGT eTraffic payload is not canonical Base64");
+  }
   for (let i = 0; i < bytes.length; i++) bytes[i] ^= 0x66;
   return bytes.toString("utf8");
 }
@@ -35,7 +38,8 @@ function isPosition(value: unknown): value is number[] {
   return Array.isArray(value) && value.length >= 2 &&
     typeof value[0] === "number" && Number.isFinite(value[0]) &&
     typeof value[1] === "number" && Number.isFinite(value[1]) &&
-    value[0] >= -180 && value[0] <= 180 && value[1] >= -90 && value[1] <= 90;
+    value[0] >= -180 && value[0] <= 180 && value[1] >= -90 && value[1] <= 90 &&
+    value.slice(2).every((coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate));
 }
 
 function validCoordinates(type: Geometry["type"], coordinates: unknown): boolean {
@@ -73,6 +77,12 @@ function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+const STRING_FIELDS = [
+  "id", "situationId", "causa", "subcausa", "estado", "fechaInicio",
+  "carretera", "tipoVialidad", "subtipoVialidad", "provinciaIni", "municipioIni",
+  "provinciaFin", "municipioFin"
+] as const;
+
 export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
   readonly sourceId = "dgt-ettraffic";
   readonly parserVersion = "dgt-ettraffic-json-v1";
@@ -94,6 +104,9 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
     const rejected: ParseResult<DgtEtrafficEvent>["rejected"] = [];
     const warnings: ParseResult<DgtEtrafficEvent>["warnings"] = [];
     const seenIds = new Set<string>();
+    if (items.length === 0) {
+      warnings.push({ code: "EMPTY_SITUATIONS_RECORDS", message: "Provider returned a valid document with no situation records" });
+    }
 
     for (const [index, item] of items.entries()) {
       if (!item || typeof item !== "object") {
@@ -101,6 +114,15 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
         continue;
       }
       const row = item as Record<string, unknown>;
+      for (const field of STRING_FIELDS) {
+        if (row[field] != null && typeof row[field] !== "string") {
+          warnings.push({
+            sourceItemId: typeof row.id === "string" ? row.id : undefined,
+            code: "INVALID_FIELD_TYPE",
+            message: `Field ${field} must be a string; received ${Array.isArray(row[field]) ? "array" : typeof row[field]}`
+          });
+        }
+      }
       const externalId = asString(row.id);
       if (!externalId) {
         rejected.push({ code: "MISSING_EXTERNAL_ID", message: "Record has no stable DGT id" });
@@ -120,6 +142,12 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       const subtype = asString(row.subtipoVialidad);
       const rawStatus = asString(row.estado);
       const status = rawStatus === "active" ? "ACTIVE" : "UNKNOWN";
+      if (rawStatus !== null && status === "UNKNOWN") {
+        warnings.push({ sourceItemId: externalId, code: "UNMAPPED_STATUS", message: "Provider status retained without canonical status mapping" });
+      }
+      if (subcause !== null) {
+        warnings.push({ sourceItemId: externalId, code: "UNMAPPED_SUBCLASSIFICATION", message: "Subcause retained in provenance; no canonical subcause mapping is configured" });
+      }
       const category = classify(cause);
       if (category === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_CLASSIFICATION", message: "Provider classification retained without canonical category mapping" });
