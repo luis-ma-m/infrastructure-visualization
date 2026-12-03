@@ -28,6 +28,12 @@ test("DGT SRTI parser refuses unknown CRS and out-of-range WKT coordinates",asyn
  assert.equal(first.records.find(e=>e.category==="ACCIDENT")?.geometryWkt,null);
  assert.equal(second.records.find(e=>e.category==="ACCIDENT")?.geometryWkt,null);
 });
+test("DGT SRTI parser resolves RDF attributes by namespace URI, not a fixed prefix",async()=>{
+ const aliased=Buffer.from(fixture.toString("utf8").replaceAll("rdf:","r:").replace('xmlns:rdf=','xmlns:r='));
+ const result=await parser.parse(input(aliased));
+ assert.equal(result.records.length,2);
+ assert.ok(result.records.some(e=>e.category==="ACCIDENT"));
+});
 test("DGT SRTI parser requires RDF/XML media types",async()=>{
  assert.equal(parser.supports("application/rdf+xml; charset=utf-8"),true);assert.equal(parser.supports("application/json"),false);
  await assert.rejects(()=>parser.parse(input(fixture,"application/json")),/requires RDF\/XML/);
