@@ -319,13 +319,14 @@ jobs:
               SELECT
                 (SELECT count(*)::int FROM static_indicator_observations) AS observations,
                 (SELECT count(DISTINCT dataset_id)::int FROM static_indicator_observations) AS datasets,
-                (SELECT count(*)::int FROM administrative_areas WHERE level='AUTONOMOUS_COMMUNITY') AS boundaries,
+                (SELECT count(*)::int FROM administrative_areas WHERE level='AUTONOMOUS_COMMUNITY') AS communities,
+                (SELECT count(*)::int FROM administrative_areas WHERE level='AUTONOMOUS_CITY') AS autonomous_cities,
                 (SELECT count(*)::int FROM static_indicator_observations WHERE geographic_level='COUNTRY') AS national_rows,
                 (SELECT count(*)::int FROM static_indicator_observations WHERE geographic_level='AUTONOMOUS_COMMUNITY') AS regional_rows,
                 (SELECT count(*)::int FROM static_indicator_observations WHERE geographic_level='NON_ADMINISTRATIVE_AGGREGATE') AS aggregate_rows
             `);
             const row = result.rows[0];
-            if (row.observations !== 534 || row.datasets !== 8 || row.boundaries < 17 ||
+            if (row.observations !== 534 || row.datasets !== 8 || row.communities !== 17 || row.autonomous_cities !== 2 ||
                 row.national_rows !== 330 || row.regional_rows !== 196 || row.aggregate_rows !== 8) {
               throw new Error("Spanish static data import assertion failed: " + JSON.stringify(row));
             }
