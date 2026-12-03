@@ -200,8 +200,12 @@ jobs:
               if (!processTables.rows[0].has_jobs || !processTables.rows[0].has_leases) {
                 throw new Error("Durable process scheduler migration is incomplete");
               }
-              const schedules = await client.query("SELECT count(*)::int AS enabled FROM source_process_schedules WHERE enabled = true");
-              if (schedules.rows[0].enabled !== 0) throw new Error("A source process schedule must remain disabled by default");
+              const schedules = await client.query("SELECT source_id, interval_seconds FROM source_process_schedules WHERE enabled = true");
+              if (schedules.rows.length !== 1 ||
+                  schedules.rows[0].source_id !== "dgt-ettraffic" ||
+                  schedules.rows[0].interval_seconds !== 300) {
+                throw new Error("Only DGT eTraffic should have an enabled five-minute capture schedule");
+              }
               const lockJob = await client.query(
                 "INSERT INTO source_process_jobs (source_id, process_type, idempotency_key) VALUES ('osm', 'CAPTURE', 'ci-atomic-lease-test') RETURNING id"
               );
