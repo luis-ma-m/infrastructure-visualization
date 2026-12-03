@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import { getPool } from "../src/lib/server/db.ts";
 import { normalizeDgtEtrafficCapture } from "../src/lib/server/normalization/normalize-dgt-ettraffic-capture.ts";
+import { runSourceIngestion } from "../src/lib/server/ingestion/run-source-ingestion.ts";
 
 const { Pool } = pg;
 const databaseUrl = process.env.DATABASE_URL;
@@ -148,4 +149,49 @@ test("PostGIS integration: eTraffic events cannot reference another provider's r
     (error) => error?.code === "23503" &&
       error?.constraint === "road_events_source_raw_same_source_fkey"
   );
+});
+
+
+test("PostGIS integration: eTraffic ingestion run stays RUNNING until normalization is committed", integration, async () => {
+  const prior = await pool.query("SELECT enabled FROM data_sources WHERE id = 'dgt-ettraffic'");
+  await pool.query("UPDATE data_sources SET enabled = true WHERE id = 'dgt-ettraffic'");
+  try {
+    const payload = providerPayload({ cause: "Accidente", subcause: "Pipeline lifecycle" });
+    const capture = await runSourceIngestion({
+      sourceId: "dgt-ettraffic",
+      fetchLatest: async () => ({
+        payload: Buffer.from(payload, "utf8"),
+        contentType: "text/plain; charset=utf-8",
+        fetchedAt: new Date("2026-12-03T10:05:00.000Z"),
+        sourceUpdatedAt: null,
+        metadata: { provider: "integration-test" }
+      })
+    }, `ci-ettraffic-lifecycle-${randomUUID()}`);
+
+    const capturedRun = await pool.query(
+      "SELECT status, finished_at FROM ingestion_runs WHERE id = $1",
+      [capture.runId]
+    );
+    assert.equal(capturedRun.rows[0].status, "RUNNING");
+    assert.equal(capturedRun.rows[0].finished_at, null);
+
+    const raw = await pool.query(
+      `SELECT id, source_id, ingestion_run_id, payload_bytes, content_type, fetched_at,
+         source_updated_at, content_hash, processing_status, parser_version
+       FROM raw_records WHERE id = $1`,
+      [capture.rawRecordId]
+    );
+    assert.equal(raw.rows[0].processing_status, "PENDING");
+    const normalized = await normalizeDgtEtrafficCapture(raw.rows[0]);
+    assert.equal(normalized.eventsInserted, 1);
+
+    const completedRun = await pool.query(
+      "SELECT status, finished_at FROM ingestion_runs WHERE id = $1",
+      [capture.runId]
+    );
+    assert.equal(completedRun.rows[0].status, "SUCCEEDED");
+    assert.ok(completedRun.rows[0].finished_at);
+  } finally {
+    await pool.query("UPDATE data_sources SET enabled = $1 WHERE id = 'dgt-ettraffic'", [prior.rows[0].enabled]);
+  }
 });
