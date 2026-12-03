@@ -1,4 +1,4 @@
-import type { ParseResult, RawRecordForParsing, RawRecordParser } from "./types";
+import type { ParseResult, RawRecordForParsing, RawRecordParser } from "./types.ts";
 
 type Geometry = {
   type: "Point" | "MultiPoint" | "LineString" | "MultiLineString";
