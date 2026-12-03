@@ -61,7 +61,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("territorial-indicators", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7, paint: {
-        "fill-color": ["case", ["==", ["get", "value"], null], "#64748b", ["interpolate", ["linear"], ["to-number", ["get", "value"], 0], 0, "#e5f5f9", 0.25, "#99d8c9", 0.5, "#2ca25f", 0.75, "#fdae61", 1, "#d7191c"]],
+        "fill-color": ["case", ["==", ["get", "normalizedValue"], null], "#64748b", ["interpolate", ["linear"], ["to-number", ["get", "normalizedValue"], 0], 0, "#e5f5f9", 0.25, "#99d8c9", 0.5, "#2ca25f", 0.75, "#fdae61", 1, "#d7191c"]],
         "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
       }});
       map.addLayer({ id: "territorial-indicators-outline", type: "line", source: "territorial-indicators", maxzoom: 7, paint: { "line-color": "#f8fafc", "line-width": 1.15, "line-opacity": 0.9 } });
