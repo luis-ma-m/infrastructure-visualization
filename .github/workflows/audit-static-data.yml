@@ -5,6 +5,8 @@ on:
     paths:
       - "database/migrations/static_data/ES/**"
       - "scripts/audit_static_datasets.py"
+      - "scripts/parse_static_datasets.py"
+      - "scripts/import_static_datasets.mjs"
       - ".github/workflows/audit-static-data.yml"
   workflow_dispatch:
 
@@ -21,9 +23,13 @@ jobs:
           python-version: "3.12"
       - name: Inspect workbook structure
         run: python scripts/audit_static_datasets.py > static-data-audit.json
-      - name: Upload audit report
+      - name: Parse canonical indicator rows
+        run: python scripts/parse_static_datasets.py > static-data-normalized.json
+      - name: Upload audit and normalized data reports
         uses: actions/upload-artifact@v4
         with:
           name: spain-static-data-audit
-          path: static-data-audit.json
+          path: |
+            static-data-audit.json
+            static-data-normalized.json
           if-no-files-found: error
