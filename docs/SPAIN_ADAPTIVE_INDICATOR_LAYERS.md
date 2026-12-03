@@ -28,6 +28,24 @@ All eight source files are parsed from the `Datos` worksheet. The importer prese
 
 Blank source rows are skipped, not converted to zero. The Ceuta/Melilla combined aggregate is retained as a separate non-administrative aggregate and is not drawn as a CCAA polygon. Missing territories in the pavement workbook remain missing.
 
+## Audited source row counts
+
+The current workbook parser run produced **534 observations across eight datasets**. Blank cells/rows that do not contain a numeric observation are not synthesized as zero.
+
+| Dataset ID | Imported observations |
+|---|---:|
+| pavement-deterioration | 60 |
+| road-danger-index | 50 |
+| network-length-ownership | 100 |
+| road-safety-outcomes | 64 |
+| investment-needs | 8 |
+| high-capacity-network | 144 |
+| traffic-by-road-type | 100 |
+| domestic-passenger-transport | 8 |
+| **Total** | **534** |
+
+The 534 observations comprise 330 national records, 196 CCAA records and 8 Ceuta/Melilla combined aggregate records. The geometry import stores 17 CCAA polygons and 2 autonomous-city polygons separately.
+
 ## Database and import
 
 Migrations:
