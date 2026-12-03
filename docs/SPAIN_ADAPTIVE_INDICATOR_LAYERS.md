@@ -1,67 +1,84 @@
-# Spain adaptive infrastructure layers
+# Spain adaptive infrastructure indicators
 
-## Intended map behaviour
+## User-facing behaviour
 
-The Spain thematic layer is designed as a scale-dependent representation:
+- At zoom levels below 7, the map can show a choropleth for the selected community-level dataset.
+- At zoom 7 and above, the CCAA fill disappears and the existing road-segment geometry layer becomes visible.
+- The pavement dataset has an explicit severity selector (severe, moderate, none/slight); the API filters the selected category before calculating the colour scale.
+- The high-capacity network dataset is shown by autonomous community and reference year.
+- Clicking a CCAA polygon opens its value, unit and reference year.
+- The separate **Spain data** workspace exposes all eight datasets as a filterable historical table, including territory, category/dimension, unit and the source-row locator.
 
-- Below zoom 7: one choropleth feature per autonomous community, using the latest available validated observation for the selected indicator.
-- At zoom 7 and above: the autonomous-community fill disappears and road-segment geometry becomes the dominant infrastructure layer.
-- Road-segment indicators must only be enabled when a source can be matched to a real road reference or geometry. An autonomous-community aggregate must never be copied onto every road in that community.
+Road geometry at high zoom is the existing road-segment dataset. None of the eight static workbooks provides a verified road-segment identifier, so no national or regional aggregate is copied onto individual roads.
 
-The map implementation adds the two zoom ranges to MapLibre layers, so the transition is handled by the renderer rather than by a delayed React state update. Road segments are still requested by the existing bounded viewport API.
+## Workbook mapping
 
-## Basemap
+All eight source files are parsed from the `Datos` worksheet. The importer preserves source hashes, parser version, year, unit, dimensions and source locator.
 
-MapLibre GL JS remains the rendering engine. MapTiler Streets v2 is the recommended production basemap when `NEXT_PUBLIC_MAPTILER_KEY` is configured. The key must be restricted to the production hostnames and must not be a secret server credential.
+| Dataset | Canonical indicator | Geographic level | Dimensions |
+|---|---|---|---|
+| Deterioro del pavimento | `pavement_deterioration_share` | CCAA (15 communities reported) | severity |
+| Índice de peligrosidad RCE | `road_danger_index` | Spain | network scope |
+| Longitud de red por titularidad | `network_length` | Spain | ownership |
+| Mortalidad y lesiones graves | `road_safety_outcome` | Spain | victim indicator |
+| Necesidades de inversión | `investment_need` | Spain | series and publication year |
+| Red de gran capacidad | `high_capacity_network_length` | CCAA + separate Ceuta/Melilla aggregate | none |
+| Tráfico por tipo de carretera | `traffic_volume` | Spain | road type |
+| Transporte interior de viajeros | `domestic_passenger_km` | Spain | mode |
 
-Without a key, the map falls back to OpenFreeMap Liberty so local development does not fail. The MapTiler free tier is intended for testing, prototypes and non-commercial use; commercial production should use a paid plan or another provider whose terms fit the deployment. Keep attribution visible.
+Blank source rows are skipped, not converted to zero. The Ceuta/Melilla combined aggregate is retained as a separate non-administrative aggregate and is not drawn as a CCAA polygon. Missing territories in the pavement workbook remain missing.
 
-## Database foundation
+## Database and import
 
-Migration `0011_territorial_indicators.sql` introduces:
+Migrations:
 
-- `indicator_datasets`: source, licence, source-file and parser metadata.
-- `administrative_areas`: official administrative geometries and hierarchy.
-- `territorial_indicators`: normalized numeric observations and their time/dimension metadata.
-- `static_dataset_import_runs`: reproducible import audit trail.
+- `0011_territorial_indicators.sql`: dataset catalogue and administrative geometries.
+- `0012_static_indicator_observations.sql`: canonical static observations and source provenance metadata.
 
-The eight dataset records are registered by stable IDs. They remain separate from `road_events`, `road_observations` and `road_segments`.
-
-## Structural audit
-
-Run:
+Apply the repository's normal migration process, then run:
 
 ```bash
-python3 scripts/audit_static_datasets.py
+npm run data:import:spain
 ```
 
-The script uses only the Python standard library. It prints workbook/sheet names, dimensions, first-row headers and sample rows. It is intentionally read-only and does not infer indicator meanings.
+The importer:
 
-## Important implementation gate
+1. Parses the eight committed XLSX files using the Python standard library.
+2. Downloads the 2024 NUTS level-2 GeoJSON geometry from Eurostat GISCO.
+3. Maps Spanish NUTS2 codes to the workbook's CCAA codes and upserts the geometries into PostGIS.
+4. Inserts indicator rows idempotently using dataset, indicator, geography, year, dimensions and source hash.
+5. Writes a `static_dataset_import_runs` audit record for each workbook.
 
-The source workbooks have not yet been mapped to canonical indicator definitions. Before inserting records into `territorial_indicators`, the audit output must be reviewed to establish:
+It requires `DATABASE_URL`, Python 3 and the existing Node `pg` dependency. The import is transactional; a failed boundary download, invalid workbook row or database write rolls back the import.
 
-1. Exact header and sheet mapping for every workbook.
-2. Geographic codes and granularity (national, CCAA, province, road or road segment).
-3. Reference period, units, denominators and whether values are rates, totals or indices.
-4. Source organisation, source URL and redistribution terms.
-5. Whether a road-level join is explicitly supported by the source.
+## APIs
 
-The territorial GeoJSON endpoint returns validated observations joined to administrative geometries. It intentionally returns 503 until migration 0011 and both the administrative geometry and indicator data have been imported. Do not fill missing values with zero or render territorial values as road-level measurements.
+- `GET /api/v1/indicators`: catalogue, imported row counts, years, units and source metadata.
+- `GET /api/v1/indicators/series?datasetId=...`: historical observations, optionally filtered by `indicatorCode` and `areaCode`.
+- `GET /api/v1/indicators/territories?datasetId=...&indicatorCode=...&dimensionKey=severity&dimensionValue=Grave`: latest available value per CCAA as GeoJSON.
 
-## API
+## Geometry and attribution
 
-`GET /api/v1/indicators/territories?datasetId=...&indicatorCode=...&level=AUTONOMOUS_COMMUNITY`
+CCAA display geometry is sourced from Eurostat GISCO NUTS 2024, level 2, 1:10M, EPSG:4326. It is suitable for a national-scale thematic overview, not cadastral or legal boundary work. The importer stores the geometry source and version with each area. Map attribution must retain **Eurostat GISCO, NUTS 2024**.
 
-Returns a GeoJSON FeatureCollection with the latest observation per administrative area, its period, unit, dimensions and provenance fields.
+For legal/administrative boundary precision, the official IGN/CNIG boundary product remains the preferred future upgrade. Its current download is much larger and carries mandatory IGN attribution under CC-BY 4.0.
 
-## Remaining work before production enablement
+## Basemap provider
 
-- Run the workbook audit and commit its reviewed schema mapping.
-- Import official IGN/CNIG administrative boundaries with required attribution.
-- Implement the idempotent XLSX-to-indicator importer and its tests.
-- Add a dataset/indicator catalogue API and selector in the map sidebar.
-- Normalize choropleth values using a documented classification method (not a fixed assumed 0–1 scale).
-- Implement road-level indicator matching only for datasets with compatible road references.
-- Add integration tests for zoom thresholds, missing values, source attribution and viewport performance.
-- Configure a hostname-restricted MapTiler key in the deployment environment.
+MapLibre GL JS is the renderer. MapTiler Streets v2 is the recommended production basemap when `NEXT_PUBLIC_MAPTILER_KEY` is configured and the key is restricted to the deployed hostnames. The free MapTiler tier is for testing/prototypes/non-commercial use; commercial production requires a suitable paid plan. Without a key, the app uses OpenFreeMap Liberty as a no-key fallback. Preserve provider attribution.
+
+## Validation
+
+- `scripts/audit_static_datasets.py` reports workbook sheets, headers, samples and description/provenance notes.
+- `scripts/parse_static_datasets.py` validates canonical parsing and unmapped CCAA names.
+- The dedicated GitHub Actions audit uploads both reports and fails if any workbook rows cannot be normalized.
+- The main CI applies migrations 0001–0012, verifies PostGIS and runs tests, worker smoke tests, typecheck, lint and build.
+
+## Data limitations
+
+- The road danger index is an RCE-level annual series, not a road-by-road risk score.
+- Network length, traffic, passenger transport, mortality and investment series are national aggregates or categorical breakdowns, not spatial measurements per road.
+- The pavement deterioration dataset covers 15 communities in the source slide; missing communities are not inferred.
+- The high-capacity network workbook contains a combined Ceuta/Melilla aggregate and blank individual city rows.
+- Historical investment amounts are in nominal euros of each publication year and are not inflation-adjusted.
+- The network length source excludes municipal roads and records historical data gaps described in the workbook.
