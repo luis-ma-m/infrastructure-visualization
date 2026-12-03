@@ -8,6 +8,8 @@ type Props = {
   events: RoadEvent[];
   territorialIndicators: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: { areaCode: string; areaName: string; value: number; unit?: string | null; periodEnd?: string | null } }> };
   showTerritorialIndicators: boolean;
+  territorialIndicators: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: { areaCode: string; areaName: string; value: number; unit?: string | null; periodEnd?: string | null } }> };
+  showTerritorialIndicators: boolean;
   roadSegments: RoadSegmentFeatureCollection;
   onViewportChange: (bbox: string) => void;
   cameras: TrafficCamera[];
@@ -57,6 +59,12 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
     };
     map.on("load", () => {
       map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("territorial-indicators", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7, paint: {
+        "fill-color": ["case", ["==", ["get", "value"], null], "#64748b", ["interpolate", ["linear"], ["to-number", ["get", "value"], 0], 0, "#e5f5f9", 0.25, "#99d8c9", 0.5, "#2ca25f", 0.75, "#fdae61", 1, "#d7191c"]],
+        "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
+      }});
+      map.addLayer({ id: "territorial-indicators-outline", type: "line", source: "territorial-indicators", maxzoom: 7, paint: { "line-color": "#f8fafc", "line-width": 1.15, "line-opacity": 0.9 } });
       map.addSource("territorial-indicators", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7,
@@ -168,7 +176,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       const cameraSource = map.getSource("traffic-cameras") as maplibregl.GeoJSONSource | undefined;
       const roadSource = map.getSource("road-segments") as maplibregl.GeoJSONSource | undefined;
       if (!source || !cameraSource || !roadSource) return;
-      roadSource.setData(roadSegments as never);\n      territorialSource.setData(territorialIndicators as never);\n      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {\n        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");\n      }
+      roadSource.setData(roadSegments as never);\n      territorialSource.setData(territorialIndicators as never);\n      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {\n        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");\n      }\n      territorialSource.setData(territorialIndicators as never);\n      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {\n        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");\n      }
       cameraSource.setData({
         type: "FeatureCollection",
         features: cameras.map((camera) => ({
