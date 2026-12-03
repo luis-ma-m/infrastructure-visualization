@@ -53,7 +53,7 @@ jobs:
               "0011_repair_camera_catalog_schema.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
-              throw new Error(`Expected migrations 0001–0010 in order; found: ${migrationFiles.join(", ")}`);
+              throw new Error(`Expected migrations 0001–0011 in order; found: ${migrationFiles.join(", ")}`);
             }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
@@ -326,6 +326,18 @@ jobs:
           docker stop --time 20 road-intelligence-worker-ci
           docker logs road-intelligence-worker-ci | grep "Worker stopped cleanly"
           docker rm road-intelligence-worker-ci
+      - name: Smoke-test one-shot worker execution
+        env:
+          DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e API_BASE_URL="https://localhost" \
+            -e API_ALLOWED_HOSTS="localhost" \
+            -e INGESTION_API_TOKEN="ci-only-not-a-real-secret" \
+            -e DATABASE_SSL="true" \
+            road-intelligence-worker:ci --once | tee worker-one-shot.log
+          grep "Worker stopped cleanly" worker-one-shot.log
       - name: Check worker syntax when present
         if: hashFiles('workers/ingestion-worker.mjs') != ''
         run: node --check workers/ingestion-worker.mjs
