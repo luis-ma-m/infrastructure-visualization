@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS indicator_datasets (
 CREATE TABLE IF NOT EXISTS administrative_areas (
   code text PRIMARY KEY,
   name text NOT NULL,
-  level text NOT NULL CHECK (level IN ('COUNTRY','AUTONOMOUS_COMMUNITY','PROVINCE')),
+  level text NOT NULL CHECK (level IN ('COUNTRY','AUTONOMOUS_COMMUNITY','AUTONOMOUS_CITY','PROVINCE')),
   parent_code text REFERENCES administrative_areas(code),
   geometry geometry(MultiPolygon, 4326) NOT NULL,
   source_name text NOT NULL,
