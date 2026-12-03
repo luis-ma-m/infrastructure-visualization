@@ -159,8 +159,13 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       const source = map.getSource("road-events") as maplibregl.GeoJSONSource | undefined;
       const cameraSource = map.getSource("traffic-cameras") as maplibregl.GeoJSONSource | undefined;
       const roadSource = map.getSource("road-segments") as maplibregl.GeoJSONSource | undefined;
-      if (!source || !cameraSource || !roadSource) return;
-      roadSource.setData(roadSegments as never);\n      territorialSource.setData(territorialIndicators as never);\n      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {\n        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");\n      }\n      territorialSource.setData(territorialIndicators as never);\n      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {\n        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");\n      }
+      const territorialSource = map.getSource("territorial-indicators") as maplibregl.GeoJSONSource | undefined;
+      if (!source || !cameraSource || !roadSource || !territorialSource) return;
+      roadSource.setData(roadSegments as never);
+      territorialSource.setData(territorialIndicators as never);
+      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {
+        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");
+      }
       cameraSource.setData({
         type: "FeatureCollection",
         features: cameras.map((camera) => ({
