@@ -409,7 +409,7 @@ async function runJob(job) {
 async function tick() {
   await enqueueDueCaptures();
   try {
-    await refreshAlertStates();
+    await refreshAlertStates(pool);
   } catch (error) {
     log("error", "Alert state refresh failed; continuing ingestion", { error: error instanceof Error ? error.message : String(error) });
   }
@@ -426,14 +426,25 @@ async function shutdown(signal) {
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
-log("info", "Worker started", { pollIntervalMs, concurrency });
-while (!stopping) {
+const runOnce = process.argv.includes("--once") || process.env.WORKER_RUN_ONCE === "true";
+
+log("info", "Worker started", { pollIntervalMs, concurrency, runOnce });
+if (runOnce) {
   try {
     await tick();
-  } catch (error) {
-    log("error", "Worker polling cycle failed", { error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    await pool.end();
+    log("info", "Worker stopped cleanly", { runOnce: true });
   }
-  if (!stopping) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+} else {
+  while (!stopping) {
+    try {
+      await tick();
+    } catch (error) {
+      log("error", "Worker polling cycle failed", { error: error instanceof Error ? error.message : String(error) });
+    }
+    if (!stopping) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+  }
+  await pool.end();
+  log("info", "Worker stopped cleanly", { runOnce: false });
 }
-await pool.end();
-log("info", "Worker stopped cleanly");
