@@ -112,7 +112,7 @@ export function SpainIndicatorsPanel() {
           <tbody>{filtered.map((item,index) => <tr key={item.indicatorCode+"-"+item.areaCode+"-"+item.year+"-"+JSON.stringify(item.dimensions)+"-"+index}>
             <td style={{padding:"9px 8px",borderBottom:"1px solid #243647",fontVariantNumeric:"tabular-nums"}}>{item.year}</td>
             <td style={{padding:"9px 8px",borderBottom:"1px solid #243647"}}>{item.areaName}</td>
-            <td style={{padding:"9px 8px",borderBottom:"1px solid #243647"}}>{Object.values(item.dimensions ?? {}).filter((v) => typeof v === "string").join(" · ") || item.indicatorCode}</td>
+            <td style={{padding:"9px 8px",borderBottom:"1px solid #243647"}}>{Object.entries(item.dimensions ?? {}).map(([key, value]) => key + ": " + String(value)).join(" · ") || item.indicatorCode}</td>
             <td style={{padding:"9px 8px",borderBottom:"1px solid #243647",fontWeight:700,fontVariantNumeric:"tabular-nums"}}>{item.value.toLocaleString("es-ES",{maximumFractionDigits:2})}</td>
             <td style={{padding:"9px 8px",borderBottom:"1px solid #243647",color:"#9db0c1"}}>{item.unit}</td>
             <td style={{padding:"9px 8px",borderBottom:"1px solid #243647",color:"#8298aa"}}>{item.sourceRowReference ?? "Not supplied"}</td>
