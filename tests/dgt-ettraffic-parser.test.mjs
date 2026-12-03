@@ -150,3 +150,82 @@ test("DGT eTraffic connector calls the direct endpoint with the full web filter 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("DGT eTraffic parser accepts an empty situationsRecords array without inventing incidents", async () => {
+  const result = await parser.parse(input({ situationsRecords: [] }));
+  assert.equal(result.sourceItemCount, 0);
+  assert.deepEqual(result.records, []);
+  assert.ok(result.warnings.some((warning) => warning.code === "EMPTY_SITUATIONS_RECORDS"));
+});
+
+test("DGT eTraffic parser rejects empty payloads and non-canonical Base64", async () => {
+  const base = input({ situationsRecords: [] });
+  await assert.rejects(() => parser.parse({ ...base, payload: Buffer.alloc(0) }), /not valid Base64/);
+  await assert.rejects(() => parser.parse({ ...base, payload: Buffer.from("YQ") }), /canonical Base64/);
+  await assert.rejects(() => parser.parse({ ...base, payload: Buffer.from("====") }), /canonical Base64/);
+});
+
+test("DGT eTraffic parser rejects malformed GeoJSON and out-of-range coordinates without dropping the event", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [
+      { id: "bad-json", causa: "Accidente", geometria: "{not-json}" },
+      { id: "out-of-range", causa: "Obras", geometria: JSON.stringify({ type: "Point", coordinates: [181, 91] }) },
+      { id: "invalid-line", causa: "Meteorológicos", geometria: JSON.stringify({ type: "LineString", coordinates: [[-3.7, 40.4]] }) },
+      { id: "valid-3d", causa: "Accidente", geometria: JSON.stringify({ type: "Point", coordinates: [-3.7, 40.4, 650, 12] }) }
+    ]
+  }));
+  assert.equal(result.records.length, 4);
+  assert.equal(result.records.find((event) => event.externalId === "bad-json")?.geometry, null);
+  assert.equal(result.records.find((event) => event.externalId === "out-of-range")?.geometry, null);
+  assert.equal(result.records.find((event) => event.externalId === "invalid-line")?.geometry, null);
+  assert.deepEqual(result.records.find((event) => event.externalId === "valid-3d")?.geometry?.coordinates, [-3.7, 40.4, 650, 12]);
+  assert.equal(result.warnings.filter((warning) => warning.code === "INVALID_OR_UNSUPPORTED_GEOMETRY").length, 3);
+});
+
+test("DGT eTraffic parser preserves unknown causes, subcauses and states without canonical guesses", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{
+      id: "unmapped-values",
+      causa: "Causa nueva no documentada",
+      subcausa: "Subcausa nueva no documentada",
+      estado: "temporarily-suspended",
+      geometria: JSON.stringify({ type: "Point", coordinates: [-3.7, 40.4] })
+    }]
+  }));
+  const event = result.records[0];
+  assert.equal(event.category, "UNKNOWN");
+  assert.equal(event.status, "UNKNOWN");
+  assert.equal(event.provenance.cause, "Causa nueva no documentada");
+  assert.equal(event.provenance.subcause, "Subcausa nueva no documentada");
+  assert.equal(event.provenance.sourceStatus, "temporarily-suspended");
+  assert.ok(result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
+  assert.ok(result.warnings.some((warning) => warning.code === "UNMAPPED_SUBCLASSIFICATION"));
+  assert.ok(result.warnings.some((warning) => warning.code === "UNMAPPED_STATUS"));
+});
+
+test("DGT eTraffic parser rejects incomplete items and warns on unexpected field types", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [
+      null,
+      [],
+      { id: 17, causa: "Accidente", fechaInicio: 20261203, geometria: { type: "Point", coordinates: [-3.7, 40.4] } },
+      { id: "valid-minimal", causa: "Accidente" }
+    ]
+  }));
+  assert.equal(result.sourceItemCount, 4);
+  assert.equal(result.records.length, 1);
+  assert.equal(result.records[0].externalId, "valid-minimal");
+  assert.equal(result.records[0].sourceStartTime, null);
+  assert.equal(result.rejected.length, 2);
+  assert.ok(result.warnings.filter((warning) => warning.code === "INVALID_FIELD_TYPE").length >= 2);
+  assert.ok(result.warnings.some((warning) => warning.code === "INVALID_OR_UNSUPPORTED_GEOMETRY"));
+});
+
+test("DGT eTraffic parser preserves timezone-naive timestamps verbatim", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{ id: "naive-time", causa: "Accidente", fechaInicio: "2026-12-03T09:52:21" }]
+  }));
+  assert.equal(result.records[0].sourceStartTime, "2026-12-03T09:52:21");
+  assert.equal(result.records[0].provenance.sourceStartTime, "2026-12-03T09:52:21");
+});
