@@ -63,6 +63,32 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
         "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
       }});
       map.addLayer({ id: "territorial-indicators-outline", type: "line", source: "territorial-indicators", maxzoom: 7, paint: { "line-color": "#f8fafc", "line-width": 1.15, "line-opacity": 0.9 } });
+      map.on("click", "territorial-indicators-fill", (event) => {
+        const feature = event.features?.[0];
+        const properties = feature?.properties;
+        if (!properties) return;
+        const content = document.createElement("div");
+        content.style.minWidth = "180px";
+        const heading = document.createElement("strong");
+        heading.textContent = String(properties.areaName ?? "Autonomous community");
+        const value = document.createElement("div");
+        value.style.marginTop = "6px";
+        value.style.fontSize = "18px";
+        value.style.fontWeight = "700";
+        const numericValue = Number(properties.value);
+        value.textContent = Number.isFinite(numericValue)
+          ? numericValue.toLocaleString("en-GB", { maximumFractionDigits: 2 }) + " " + String(properties.unit ?? "")
+          : "No data";
+        const detail = document.createElement("small");
+        detail.style.display = "block";
+        detail.style.marginTop = "5px";
+        detail.textContent = "Reference year: " + String(properties.year ?? "unknown");
+        content.append(heading, value, detail);
+        new maplibregl.Popup({ closeButton: true, closeOnClick: true })
+          .setLngLat(event.lngLat).setDOMContent(content).addTo(map);
+      });
+      map.on("mouseenter", "territorial-indicators-fill", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "territorial-indicators-fill", () => { map.getCanvas().style.cursor = ""; });
       map.addLayer({
         id: "road-segments-line",
         type: "line",
