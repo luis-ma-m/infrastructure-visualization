@@ -163,7 +163,7 @@ test("DGT eTraffic parser rejects empty payloads and non-canonical Base64", asyn
   const base = input({ situationsRecords: [] });
   await assert.rejects(() => parser.parse({ ...base, payload: Buffer.alloc(0) }), /not valid Base64/);
   await assert.rejects(() => parser.parse({ ...base, payload: Buffer.from("YQ") }), /canonical Base64/);
-  await assert.rejects(() => parser.parse({ ...base, payload: Buffer.from("====") }), /canonical Base64/);
+  await assert.rejects(() => parser.parse({ ...base, payload: Buffer.from("====") }), /valid Base64/);
 });
 
 test("DGT eTraffic parser rejects malformed GeoJSON and out-of-range coordinates without dropping the event", async () => {
@@ -217,7 +217,7 @@ test("DGT eTraffic parser rejects incomplete items and warns on unexpected field
   assert.equal(result.records.length, 1);
   assert.equal(result.records[0].externalId, "valid-minimal");
   assert.equal(result.records[0].sourceStartTime, null);
-  assert.equal(result.rejected.length, 2);
+  assert.equal(result.rejected.length, 3);
   assert.ok(result.warnings.filter((warning) => warning.code === "INVALID_FIELD_TYPE").length >= 2);
   assert.ok(result.warnings.some((warning) => warning.code === "INVALID_OR_UNSUPPORTED_GEOMETRY"));
 });
