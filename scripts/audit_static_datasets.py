@@ -55,6 +55,7 @@ def inspect(path: Path) -> dict:
         rels_root = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
         rels = {rel.attrib["Id"]: rel.attrib["Target"] for rel in rels_root}
         sheets = []
+        description_rows = []
         for sheet in workbook.findall("main:sheets/main:sheet", NS):
             target = rels[sheet.attrib[f"{{{NS['rel']}}}id"]]
             worksheet_path = target.lstrip("/") if target.startswith("/") else "xl/" + target
@@ -82,6 +83,8 @@ def inspect(path: Path) -> dict:
             samples = []
             for row in rows[1:4]:
                 samples.append([row.get(i) for i in range(width)])
+            if sheet.attrib["name"].strip().lower() in {"descripción", "descripcion"}:
+                description_rows = [[row.get(i) for i in range(width)] for row in rows]
             sheets.append({
                 "name": sheet.attrib["name"],
                 "dimension": dimension.attrib.get("ref") if dimension is not None else None,
@@ -89,7 +92,7 @@ def inspect(path: Path) -> dict:
                 "headers": header,
                 "sampleRows": samples,
             })
-        return {"file": str(path.relative_to(ROOT)), "sizeBytes": path.stat().st_size, "sheets": sheets}
+        return {"file": str(path.relative_to(ROOT)), "sizeBytes": path.stat().st_size, "sheets": sheets, "descriptionRows": description_rows}
 
 
 def main() -> int:
