@@ -13,7 +13,7 @@ const nutsToArea = {
   ES42: ["ES-CM", "Castilla-La Mancha"], ES41: ["ES-CL", "Castilla y León"], ES51: ["ES-CT", "Cataluña"],
   ES52: ["ES-VC", "Comunitat Valenciana"], ES43: ["ES-EX", "Extremadura"], ES11: ["ES-GA", "Galicia"],
   ES30: ["ES-MD", "Comunidad de Madrid"], ES62: ["ES-MC", "Región de Murcia"], ES22: ["ES-NC", "Comunidad Foral de Navarra"],
-  ES21: ["ES-PV", "País Vasco"], ES23: ["ES-RI", "La Rioja"], ES63: ["ES-CE", "Ceuta"], ES64: ["ES-ML", "Melilla"]
+  ES21: ["ES-PV", "País Vasco"], ES23: ["ES-RI", "La Rioja"], ES63: ["ES-CE", "Ceuta", "AUTONOMOUS_CITY"], ES64: ["ES-ML", "Melilla", "AUTONOMOUS_CITY"]
 };
 await client.connect();
 try {
@@ -23,6 +23,8 @@ try {
   if (!boundaryResponse.ok) throw new Error("GISCO NUTS boundary download failed: " + boundaryResponse.status);
   const boundaryCollection = await boundaryResponse.json();
   let boundaryCount = 0;
+  let communityCount = 0;
+  let autonomousCityCount = 0;
   for (const feature of boundaryCollection.features ?? []) {
     const mapped = nutsToArea[feature.properties?.NUTS_ID];
     if (!mapped) continue;
@@ -31,17 +33,21 @@ try {
     }
     await client.query(
       `INSERT INTO administrative_areas(code,name,level,geometry,source_name,source_version,source_license)
-       VALUES ($1,$2,'AUTONOMOUS_COMMUNITY',
-         ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3),4326)),
+       VALUES ($1,$2,$3,
+         ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($4),4326)),
          'Eurostat GISCO NUTS', 'NUTS 2024 · 1:10M', 'Eurostat GISCO data distribution terms')
        ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name, geometry=EXCLUDED.geometry,
          source_name=EXCLUDED.source_name, source_version=EXCLUDED.source_version,
          source_license=EXCLUDED.source_license, updated_at=now()`,
-      [mapped[0], mapped[1], JSON.stringify(feature.geometry)]
+      [mapped[0], mapped[1], mapped[2] ?? "AUTONOMOUS_COMMUNITY", JSON.stringify(feature.geometry)]
     );
     boundaryCount++;
+    if ((mapped[2] ?? "AUTONOMOUS_COMMUNITY") === "AUTONOMOUS_CITY") autonomousCityCount++;
+    else communityCount++;
   }
-  if (boundaryCount < 17) throw new Error("Expected at least 17 Spanish NUTS2 boundaries, imported " + boundaryCount);
+  if (communityCount !== 17 || autonomousCityCount !== 2) {
+    throw new Error("Expected 17 CCAA and 2 autonomous-city boundaries, imported " + communityCount + " and " + autonomousCityCount);
+  }
   for (const datasetId of [...new Set(payload.records.map((r) => r.datasetId))]) {
     const datasetRecords = payload.records.filter((r) => r.datasetId === datasetId);
     const hash = datasetRecords[0].sourceSha256;
@@ -74,7 +80,7 @@ try {
     );
   }
   await client.query("COMMIT");
-  console.log(JSON.stringify({ records: payload.records.length, datasets: 8, boundaries: boundaryCount, parserVersion: payload.parserVersion }));
+  console.log(JSON.stringify({ records: payload.records.length, datasets: 8, boundaries: boundaryCount, communities: communityCount, autonomousCities: autonomousCityCount, parserVersion: payload.parserVersion }));
 } catch (error) {
   await client.query("ROLLBACK");
   throw error;
