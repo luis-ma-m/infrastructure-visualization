@@ -7,9 +7,41 @@ if (!connectionString) throw new Error("DATABASE_URL is required");
 const payload = JSON.parse(execFileSync("python3", ["scripts/parse_static_datasets.py"], { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 }));
 if (payload.failures?.length) throw new Error(JSON.stringify(payload.failures));
 const client = new pg.Client({ connectionString });
+const nutsToArea = {
+  ES61: ["ES-AN", "Andalucía"], ES24: ["ES-AR", "Aragón"], ES12: ["ES-AS", "Principado de Asturias"],
+  ES53: ["ES-IB", "Illes Balears"], ES70: ["ES-CN", "Canarias"], ES13: ["ES-CB", "Cantabria"],
+  ES42: ["ES-CM", "Castilla-La Mancha"], ES41: ["ES-CL", "Castilla y León"], ES51: ["ES-CT", "Cataluña"],
+  ES52: ["ES-VC", "Comunitat Valenciana"], ES43: ["ES-EX", "Extremadura"], ES11: ["ES-GA", "Galicia"],
+  ES30: ["ES-MD", "Comunidad de Madrid"], ES62: ["ES-MC", "Región de Murcia"], ES22: ["ES-NC", "Comunidad Foral de Navarra"],
+  ES21: ["ES-PV", "País Vasco"], ES23: ["ES-RI", "La Rioja"], ES63: ["ES-CE", "Ceuta"], ES64: ["ES-ML", "Melilla"]
+};
 await client.connect();
 try {
   await client.query("BEGIN");
+  const boundariesUrl = "https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_10M_2024_4326_LEVL_2.geojson";
+  const boundaryResponse = await fetch(boundariesUrl, { headers: { "Accept": "application/geo+json" } });
+  if (!boundaryResponse.ok) throw new Error("GISCO NUTS boundary download failed: " + boundaryResponse.status);
+  const boundaryCollection = await boundaryResponse.json();
+  let boundaryCount = 0;
+  for (const feature of boundaryCollection.features ?? []) {
+    const mapped = nutsToArea[feature.properties?.NUTS_ID];
+    if (!mapped) continue;
+    if (!feature.geometry || !["Polygon", "MultiPolygon"].includes(feature.geometry.type)) {
+      throw new Error("Unexpected geometry for NUTS region " + feature.properties?.NUTS_ID);
+    }
+    await client.query(
+      `INSERT INTO administrative_areas(code,name,level,geometry,source_name,source_version,source_license)
+       VALUES ($1,$2,'AUTONOMOUS_COMMUNITY',
+         ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3),4326)),
+         'Eurostat GISCO NUTS', 'NUTS 2024 · 1:10M', 'Eurostat GISCO data distribution terms')
+       ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name, geometry=EXCLUDED.geometry,
+         source_name=EXCLUDED.source_name, source_version=EXCLUDED.source_version,
+         source_license=EXCLUDED.source_license, updated_at=now()`,
+      [mapped[0], mapped[1], JSON.stringify(feature.geometry)]
+    );
+    boundaryCount++;
+  }
+  if (boundaryCount < 17) throw new Error("Expected at least 17 Spanish NUTS2 boundaries, imported " + boundaryCount);
   for (const datasetId of [...new Set(payload.records.map((r) => r.datasetId))]) {
     const datasetRecords = payload.records.filter((r) => r.datasetId === datasetId);
     const hash = datasetRecords[0].sourceSha256;
@@ -42,7 +74,7 @@ try {
     );
   }
   await client.query("COMMIT");
-  console.log(JSON.stringify({ records: payload.records.length, datasets: 8, parserVersion: payload.parserVersion }));
+  console.log(JSON.stringify({ records: payload.records.length, datasets: 8, boundaries: boundaryCount, parserVersion: payload.parserVersion }));
 } catch (error) {
   await client.query("ROLLBACK");
   throw error;
