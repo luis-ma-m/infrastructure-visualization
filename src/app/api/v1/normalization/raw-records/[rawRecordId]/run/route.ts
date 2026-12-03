@@ -41,7 +41,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ra
         ingestion_run_id: row.ingestion_run_id ? String(row.ingestion_run_id) : null,
         payload_bytes: row.payload_bytes as Buffer,
         content_type: String(row.content_type),
-        content_hash: String(row.content_hash),
         fetched_at: row.fetched_at as Date,
         source_updated_at: row.source_updated_at as Date | null,
         processing_status: row.processing_status as "PENDING" | "PROCESSED" | "FAILED" | "IGNORED",
@@ -64,6 +63,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ra
         ingestion_run_id: row.ingestion_run_id ? String(row.ingestion_run_id) : null,
         payload_bytes: row.payload_bytes as Buffer,
         content_type: String(row.content_type),
+        content_hash: String(row.content_hash),
         fetched_at: row.fetched_at as Date,
         source_updated_at: row.source_updated_at as Date | null
       });
