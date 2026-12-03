@@ -1,19 +1,17 @@
 # Production ingestion recovery runbook
 
-This runbook covers the production incident observed on 2026-12-03:
-- `GET /api/v1/cameras` fails with PostgreSQL SQLSTATE `42703` (undefined column).
-- The durable ingestion worker is an independent process and is not deployed by Vercel.
-- Source schedules and source enablement are deliberately disabled by default.
+This runbook covers the production recovery path for the GitHub + Neon deployment:
+- `GET /api/v1/cameras` previously failed with PostgreSQL SQLSTATE `42703` (undefined column).
+- The durable ingestion worker is not a Vercel Function. It runs as a bounded GitHub Actions job and persists its queue, leases and results in Neon.
+- Source schedules and source enablement remain deliberately disabled until an operator approves activation.
 
-## 1. Repair the camera schema safely
+## 1. Repair and verify the Neon schema
 
-The additive migration `database/migrations/0011_repair_camera_catalog_schema.sql` restores the complete set of camera freshness/catalogue columns. It uses `ADD COLUMN IF NOT EXISTS`, guarded constraints and `CREATE INDEX IF NOT EXISTS`, so it is safe to re-run.
+The additive migration `database/migrations/0011_repair_camera_catalog_schema.sql` restores the camera freshness/catalogue columns. It uses `ADD COLUMN IF NOT EXISTS`, guarded constraints and `CREATE INDEX IF NOT EXISTS`, so it is safe to re-run.
 
-Before applying it, confirm that the production database is the intended Neon project/branch and that migrations 0001–0004 have already been applied (the `traffic_cameras` table must exist). Do not apply it to an unidentified database.
+Apply the migration in the Neon SQL Editor against the intended production branch. Do not apply it to an unidentified project or branch.
 
-Apply the full contents of migration 0011 in the Neon SQL Editor against the production branch. This is an additive repair; it does not delete or rewrite camera records.
-
-Verify:
+Verify the camera columns and source state:
 
 ```sql
 SELECT column_name
@@ -22,10 +20,10 @@ WHERE table_schema = 'public'
   AND table_name = 'traffic_cameras'
 ORDER BY ordinal_position;
 
-SELECT count(*) AS cameras
-FROM traffic_cameras;
+SELECT count(*) AS cameras FROM traffic_cameras;
 
-SELECT id, enabled, integration_status, last_success_at, last_error_at
+SELECT id, enabled, integration_status, selected_for_new_incidents,
+       last_success_at, last_error_at
 FROM data_sources
 WHERE id IN ('dgt-cameras', 'dgt-ettraffic', 'dgt-srti');
 ```
@@ -36,54 +34,53 @@ The camera table must contain:
 `image_fetched_at`, `image_etag`, `image_last_modified`,
 `image_content_hash`, `image_content_length`, and `image_error`.
 
-Then smoke-test `GET /api/v1/cameras?limit=1`. A successful empty result is not proof of acquisition; inspect the source and raw capture state too.
+A successful empty response from `GET /api/v1/cameras?limit=1` only proves that the endpoint works; it does not prove that provider acquisition has happened.
 
-## 2. Run the independent ingestion worker
+## 2. Configure the GitHub Actions worker
 
-The worker must run continuously on a persistent container host (for example, the existing Coolify/OVH infrastructure). It is not a Vercel Function and must not be deployed as one.
+The worker supports two modes:
+- Continuous mode for a persistent process host (not used by this project).
+- One-shot mode (`npm run worker:start -- --once`) for GitHub Actions. Each scheduled run enqueues due captures, refreshes alert states, claims available work, performs capture/normalization and exits. Queue state and leases live in Neon, so no external persistent server is required.
 
-Build from the merged repository revision:
+Create these **GitHub Actions repository secrets** under Settings → Secrets and variables → Actions:
 
-```bash
-docker build -f Dockerfile.worker -t road-intelligence-worker .
-```
+- `DATABASE_URL`: connection string for the production Neon branch used by the app. Prefer Neon’s pooled connection string where appropriate.
+- `API_BASE_URL`: production HTTPS origin of the deployed app, e.g. `https://your-app-domain.example` (replace with the real domain).
+- `API_ALLOWED_HOSTS`: hostname only, matching `API_BASE_URL`, e.g. `your-app-domain.example`.
+- `INGESTION_API_TOKEN`: a long random secret, identical to the value configured in the app deployment environment.
 
-Configure these secrets/environment variables in the persistent host:
-- `DATABASE_URL`: same production Neon branch used by the app.
-- `DATABASE_SSL=true` when the Neon connection requires TLS; certificate verification remains enabled.
-- `API_BASE_URL`: production HTTPS origin of this app.
-- `API_ALLOWED_HOSTS`: exact hostname from `API_BASE_URL`.
-- `INGESTION_API_TOKEN`: same secret configured for the ingestion API.
-- Optional: `WORKER_CONCURRENCY=1`, `WORKER_POLL_INTERVAL_MS=15000`.
+The workflow sets `DATABASE_SSL=true`, `WORKER_CONCURRENCY=1` and a five-minute polling interval. Never commit these secrets or expose the ingestion token to browser code.
 
-Start one replica initially. Confirm logs contain `Worker started`, then confirm polling cycles do not report database/API errors. Do not expose `INGESTION_API_TOKEN` to the browser or commit it to Git.
+The scheduled workflow runs every five minutes and can also be started manually from the Actions tab. GitHub scheduled runs are best-effort, not a hard real-time scheduler; expect occasional delays. The database scheduler remains authoritative and idempotency keys plus Neon leases prevent duplicate processing if runs overlap or are retried.
 
-## 3. Activate sources only after live validation and licence approval
+After merging this PR to the default branch and configuring the four secrets, run the workflow manually once. Confirm it completes and inspect its logs. A green workflow with all sources disabled is only a worker smoke test; it is not evidence of provider ingestion.
 
-The worker will not acquire a source unless both `data_sources.enabled` and its `source_process_schedules.enabled` are true.
+## 3. Activate a source only after endpoint-specific approval
+
+The worker acquires a source only when both `data_sources.enabled` and its `source_process_schedules.enabled` are true.
 
 Before activation:
-1. Confirm the provider's current terms and the specific right to store, process and publicly redistribute the exact endpoint data.
-2. Execute a controlled manual capture for the source using the authenticated ingestion endpoint.
+1. Confirm the permission evidence covers the exact provider endpoint and the intended storage, processing and redistribution.
+2. Run a controlled capture for the source using the authenticated ingestion API.
 3. Inspect the immutable raw record, HTTP metadata, SHA-256, parser diagnostics and normalized output.
-4. Confirm no material parser rejection and that timestamps/geometries are plausible.
+4. Confirm parser rejection rates, timestamps and geometries are plausible.
 
-Do not enable DGT cameras merely because the separate NAP DATEX catalogue has a licence: the repository documentation explicitly says this does not establish the terms of the JSON catalogue and JPEG endpoint.
+Do not enable DGT cameras merely because the separate NAP DATEX catalogue has a licence: that does not automatically establish the terms of the JSON catalogue and JPEG endpoint.
 
-For eTraffic, activate only after the permission evidence for the exact endpoint has been recorded in the repository and approved. Do not turn on SRTI as a fallback; its live RDF capture has not yet been validated.
+For eTraffic, activate only after the permission evidence for the exact endpoint has been recorded and approved. Do not turn on SRTI as a fallback; its live RDF capture has not yet been validated.
 
-After approval, enable only the intended source and its schedule in a controlled SQL change. Keep the initial cadence conservative and observe several successful capture/normalization cycles before increasing load.
+Only after approval, enable the intended source and its schedule together in a controlled SQL change. Keep the initial cadence conservative and observe several successful capture/normalization cycles before increasing load.
 
 ## 4. End-to-end acceptance
 
-For each activated source, verify all of the following:
+For each activated source, verify:
 - A real provider HTTP response was received (not a synthetic fixture).
 - An immutable `raw_records` row exists with a matching SHA-256 hash.
-- The capture/normalization jobs reach `SUCCEEDED`; no growing `PENDING`, `FAILED` or `DEAD` backlog.
+- Capture/normalization jobs reach `SUCCEEDED`; no growing `PENDING`, `FAILED` or `DEAD` backlog.
 - `ingestion_runs` and `data_sources` freshness/status fields update.
 - Normalized records are present in PostGIS with valid SRID 4326 geometries where location is expected.
 - The public API returns those same records and the map renders them as live/provider data, clearly distinct from static datasets.
 
 ## Current execution boundary
 
-The GitHub change repairs the schema definition and strengthens CI coverage. Applying a migration to production, configuring a persistent worker, and activating provider schedules require access to the production database and worker secret store. Do not claim production recovery until those actions and the acceptance checks above have actually completed.
+The Neon schema is prepared, but the sources shown in production are still disabled. The GitHub Actions workflow must be merged, its four repository secrets configured, and a manual worker run validated before any provider schedule is enabled. Do not claim production ingestion is live until a real capture and normalization pass the acceptance checks above.
