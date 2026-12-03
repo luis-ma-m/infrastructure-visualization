@@ -74,13 +74,18 @@ def main():
       for line,row in enumerate(rows[1:],start=2):
         data={h:(row[i] if i<len(row) else None) for i,h in enumerate(headers) if h}
         if not any(v not in (None,"") for v in data.values()): continue
+        if data.get("Valor") in (None, ""): continue
         year_field="Año de inspección" if "Año de inspección" in data else "Año"
         year=int(float(str(data[year_field]).strip()))
+        record_geo=geo
         if geo=="AUTONOMOUS_COMMUNITY":
           area=str(data.get("Territorio","")).strip()
-          area_code=AREA_CODES.get(area)
-          if not area_code: raise ValueError(f"unmapped territory '{area}' at row {line}")
-          area_name=area
+          if area=="Ceuta y Melilla":
+            area_code="ES-CE-ME"; area_name=area; record_geo="NON_ADMINISTRATIVE_AGGREGATE"
+          else:
+            area_code=AREA_CODES.get(area)
+            if not area_code: raise ValueError(f"unmapped territory '{area}' at row {line}")
+            area_name=area
         else:
           area_code="ES"; area_name="España"
         if dataset=="pavement-deterioration": dims={"severity":str(data["Indicador"]).strip()}
@@ -93,7 +98,7 @@ def main():
         else: dims={"mode":str(data["Modo de transporte"]).strip()}
         value=numeric(data["Valor"]); unit=str(data["Unidad"]).strip()
         locator=str(data.get("Localizador en la fuente") or "")
-        records.append({"datasetId":dataset,"indicatorCode":code,"geographicLevel":geo,"areaCode":area_code,"areaName":area_name,"periodYear":year,"value":value,"unit":unit,"dimensions":dims,"sourceRowReference":locator or f"Datos!row:{line}","sourceSha256":digest,"parserVersion":PARSER_VERSION})
+        records.append({"datasetId":dataset,"indicatorCode":code,"geographicLevel":record_geo,"areaCode":area_code,"areaName":area_name,"periodYear":year,"value":value,"unit":unit,"dimensions":dims,"sourceRowReference":locator or f"Datos!row:{line}","sourceSha256":digest,"parserVersion":PARSER_VERSION})
     except Exception as exc: failures.append({"file":filename,"error":str(exc)})
   print(json.dumps({"parserVersion":PARSER_VERSION,"records":records,"failures":failures},ensure_ascii=False))
   return 1 if failures else 0
