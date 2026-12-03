@@ -138,6 +138,7 @@ export function RoadIntelligenceApp() {
   const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>([]);
   const [sourceRegistryFailed, setSourceRegistryFailed] = useState(false);
   const [territorialDataset, setTerritorialDataset] = useState("pavement-deterioration");
+  const [territorialSeverity, setTerritorialSeverity] = useState("Grave");
   const [territorialIndicators, setTerritorialIndicators] = useState<TerritorialIndicators>(emptyTerritorialIndicators);
   const [showTerritorialIndicators, setShowTerritorialIndicators] = useState(true);
   const [territorialError, setTerritorialError] = useState(false);
@@ -202,6 +203,10 @@ export function RoadIntelligenceApp() {
     const indicatorCode = territorialIndicatorCodes[territorialDataset];
     if (!indicatorCode) return () => controller.abort();
     const params = new URLSearchParams({ datasetId: territorialDataset, indicatorCode });
+    if (territorialDataset === "pavement-deterioration") {
+      params.set("dimensionKey", "severity");
+      params.set("dimensionValue", territorialSeverity);
+    }
     fetch("/api/v1/indicators/territories?" + params, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Territorial indicator API unavailable");
@@ -214,7 +219,7 @@ export function RoadIntelligenceApp() {
         if (!controller.signal.aborted) { setTerritorialIndicators(emptyTerritorialIndicators); setTerritorialError(true); }
       });
     return () => controller.abort();
-  }, [territorialDataset]);
+  }, [territorialDataset, territorialSeverity]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -300,6 +305,12 @@ export function RoadIntelligenceApp() {
               <option value="pavement-deterioration">Pavement deterioration</option>
               <option value="high-capacity-network">High-capacity network length</option>
             </select>
+            {territorialDataset === "pavement-deterioration" && <>
+              <label className="field-label" htmlFor="territorial-severity">Pavement severity</label>
+              <select id="territorial-severity" value={territorialSeverity} onChange={(event) => setTerritorialSeverity(event.target.value)}>
+                <option value="Grave">Severe</option><option value="Moderado">Moderate</option><option value="Nulo o leve">None or slight</option>
+              </select>
+            </>}
             <button className={`layer-toggle ${showTerritorialIndicators ? "layer-on" : ""}`} onClick={() => setShowTerritorialIndicators(!showTerritorialIndicators)}><span className="layer-swatch" style={{background:"#2ca25f"}}/><span>Show CCAA choropleth</span><span className="toggle"><i/></span></button>
             {territorialError && <div className="coverage-note"><Database size={15}/><span>Territorial data unavailable. Apply migrations 0011–0012 and import the static datasets.</span></div>}
             <div className="coverage-note"><Camera size={15}/><span>{cameraError ? "Camera catalogue unavailable." : cameras.length ? `${cameras.length.toLocaleString()} cameras · last processed ${cameraCatalogue?.latestProcessedCaptureAt ? new Date(cameraCatalogue.latestProcessedCaptureAt).toLocaleString() : "not yet processed"} · pending ${cameraCatalogue?.pendingCaptures ?? 0} · failed ${cameraCatalogue?.failedCaptures ?? 0}` : "No DGT camera catalogue has been imported yet. Camera data is not assumed to be empty."}</span></div>
