@@ -145,6 +145,48 @@ test("PostGIS integration: partial, empty and duplicate camera catalogues never 
   }
 });
 
+test("PostGIS integration: large DGT camera catalogues are upserted in bounded batches", integration, async () => {
+  const baseId = 900_000_000 + Math.floor(Math.random() * 10_000_000);
+  const cameras = Array.from({ length: 1_200 }, (_, index) => {
+    const id = String(baseId + index);
+    return {
+      id,
+      latitud: String(35 + (index % 100) / 1000),
+      longitud: String(-8 + (index % 100) / 1000),
+      carretera: "A-1",
+      pk: String((index % 300) / 10),
+      sentido: "Ambos",
+      provincia: "28",
+      fecha: "2026-12-04T20:00:00",
+      imagen: `https://etraffic.dgt.es/camarasEtraffic/${id}.jpg`
+    };
+  });
+  const externalIds = cameras.map((camera) => camera.id);
+  const raw = await createCapture(
+    Buffer.from(JSON.stringify({ camaras: cameras })),
+    new Date(Date.now() + 10 * 60_000),
+    { catalogueComplete: false }
+  );
+
+  try {
+    const result = await normalizeDgtCameraCapture(raw);
+    assert.equal(result.sourceItems, 1_200);
+    assert.equal(result.accepted, 1_200);
+    assert.equal(result.rejected, 0);
+    assert.equal(result.camerasInserted, 1_200);
+    const persisted = await pool.query(
+      "SELECT count(*)::int AS count FROM traffic_cameras WHERE source_id = 'dgt-cameras' AND external_id = ANY($1::text[])",
+      [externalIds]
+    );
+    assert.equal(persisted.rows[0].count, 1_200);
+  } finally {
+    await pool.query(
+      "DELETE FROM traffic_cameras WHERE source_id = 'dgt-cameras' AND external_id = ANY($1::text[])",
+      [externalIds]
+    );
+  }
+});
+
 test("camera parser keeps synthetic fixture provenance and rejects duplicate IDs", async () => {
   const payload = await readFile(new URL("./fixtures/dgt-camera-catalog-synthetic.json", import.meta.url));
   const parsed = await parser.parse({
