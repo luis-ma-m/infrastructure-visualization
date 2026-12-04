@@ -338,7 +338,7 @@ export function RoadIntelligenceApp() {
             <Metric icon={<Database size={17}/>} label="REGISTERED SOURCES" value={sourceRegistry.length.toLocaleString()} delta={sourceRegistryFailed ? "Registry unavailable" : `${sourceRegistry.filter(s=>s.status==="connected").length} connected · ${sourceRegistry.filter(s=>s.status==="planned").length} planned`} tone="cyan"/>
             <Metric icon={<Signal size={17}/>} label="DATA FRESHNESS" value={latestProcessedCaptureAt ? formatRelativeTime(latestProcessedCaptureAt) : "—"} delta={latestProcessedCaptureAt ? new Date(latestProcessedCaptureAt).toLocaleString() : "No processed capture"} tone="neutral"/>
           </div>
-          {activeNav === "spain-data" ? <SpainIndicatorsPanel/> : activeNav === "map" ? <div className="map-workspace">
+          {activeNav === "spain-data" ? <SpainIndicatorsPanel/> : activeNav === "map" ? (<div className="map-workspace">
             <div className="map-card">
               <div className="map-toolbar">
                 <div className="map-title"><MapIcon size={17}/><div><strong>Global road intelligence map</strong><small>{filteredEvents.length.toLocaleString()} events in current view · select a marker for details</small></div><span className="map-status">{dataMode === "database" ? "LIVE DATA" : dataMode === "empty" ? "NO MATCH" : dataMode === "unavailable" ? "OFFLINE" : "LOADING"}</span></div>
@@ -354,7 +354,7 @@ export function RoadIntelligenceApp() {
               </div>
               {eventsTruncated && <div className="results-footnote">Showing first 100 events. Zoom further to narrow the results.</div>}
             </aside>
-          </div> : activeNav === "analytics" ? <AnalyticsPanel/> : activeNav === "sources" ? <ObservabilityPanel/> : <SectionPanel activeNav={activeNav} sources={sourceRegistry} failed={sourceRegistryFailed}/>}
+          </div>) : activeNav === "analytics" ? <AnalyticsPanel/> : activeNav === "sources" ? <ObservabilityPanel/> : <SectionPanel activeNav={activeNav} sources={sourceRegistry} failed={sourceRegistryFailed}/>}
           <div className="bottom-grid"><div className="info-card"><div className="card-title"><Activity size={16}/> <strong>Data integrity principles</strong><span>CORE</span></div><div className="integrity-items"><div><CheckCircle2 size={15}/><span>Source provenance retained</span></div><div><CheckCircle2 size={15}/><span>Events separated from physical defects</span></div><div><CheckCircle2 size={15}/><span>Coverage gaps explicitly represented</span></div></div></div><div className="info-card coverage-card"><div className="card-title"><CloudRain size={16}/> <strong>Coverage overview</strong><span>NOT COMPUTED</span></div><p>Global data coverage will be calculated after source connectors are integrated. An empty map area must never imply that roads are problem-free.</p></div></div>
         </section>
       </div>
