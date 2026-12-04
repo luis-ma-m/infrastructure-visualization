@@ -146,4 +146,5 @@ jobs:
           INGESTION_API_TOKEN: ${{ secrets.INGESTION_API_TOKEN }}
           WORKER_CONCURRENCY: "1"
           WORKER_POLL_INTERVAL_MS: "5000"
+          WORKER_MAX_BATCHES_PER_CYCLE: "2"
         run: npm run worker:start -- --once
