@@ -31,6 +31,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
   const onSelectRef = useRef(onSelect);
   const onSelectCameraRef = useRef(onSelectCamera);
   const onViewportChangeRef = useRef(onViewportChange);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
 
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
   useEffect(() => { onSelectCameraRef.current = onSelectCamera; }, [onSelectCamera]);
@@ -48,6 +49,11 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      resizeObserverRef.current = new ResizeObserver(() => map.resize());
+      resizeObserverRef.current.observe(containerRef.current);
+    }
     const emitViewport = () => {
       const bounds = map.getBounds();
       onViewportChangeRef.current([
