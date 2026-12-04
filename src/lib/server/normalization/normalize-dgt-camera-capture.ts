@@ -137,7 +137,7 @@ export async function normalizeDgtCameraCapture(row: CameraRawRecordRow) {
           SELECT * FROM jsonb_to_recordset($2::jsonb) AS camera(
             external_id text,
             road_name text,
-            kilometer_point numeric(10,3),
+            kilometer_point numeric,
             direction text,
             latitude double precision,
             longitude double precision,
