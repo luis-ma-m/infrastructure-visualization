@@ -4,7 +4,8 @@ import pg from "pg";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required");
-const payload = JSON.parse(execFileSync("python3", ["scripts/parse_static_datasets.py"], { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 }));
+const pythonExecutable = process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+const payload = JSON.parse(execFileSync(pythonExecutable, ["scripts/parse_static_datasets.py"], { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 }));
 if (payload.failures?.length) throw new Error(JSON.stringify(payload.failures));
 const client = new pg.Client({ connectionString });
 const nutsToArea = {
