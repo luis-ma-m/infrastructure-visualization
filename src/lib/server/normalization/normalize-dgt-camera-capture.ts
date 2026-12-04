@@ -114,17 +114,52 @@ export async function normalizeDgtCameraCapture(row: CameraRawRecordRow) {
       };
     }
 
-    for (const camera of parsed.records) {
+    // Persist cameras in batches instead of issuing one round-trip per camera.
+    // The live DGT catalogue is much larger than the synthetic fixtures; a single
+    // INSERT .. SELECT keeps the transaction bounded and avoids worker timeouts.
+    const batchSize = 500;
+    for (let offset = 0; offset < parsed.records.length; offset += batchSize) {
+      const batch = parsed.records.slice(offset, offset + batchSize).map((camera) => ({
+        external_id: camera.externalId,
+        road_name: camera.roadName,
+        kilometer_point: camera.kilometerPoint,
+        direction: camera.direction,
+        latitude: camera.latitude,
+        longitude: camera.longitude,
+        province_code: camera.provinceCode,
+        source_date: camera.sourceDate,
+        image_url: camera.imageUrl,
+        image_external_id: camera.imageExternalId,
+        source_properties: camera.sourceProperties
+      }));
       const saved = await client.query(
-        `INSERT INTO traffic_cameras (
+        `WITH incoming AS (
+          SELECT * FROM jsonb_to_recordset($2::jsonb) AS camera(
+            external_id text,
+            road_name text,
+            kilometer_point numeric(10,3),
+            direction text,
+            latitude double precision,
+            longitude double precision,
+            province_code text,
+            source_date text,
+            image_url text,
+            image_external_id text,
+            source_properties jsonb
+          )
+        )
+        INSERT INTO traffic_cameras (
           source_id, raw_record_id, external_id, road_name, kilometer_point, direction,
           latitude, longitude, geometry, province_code, source_date, image_url, image_external_id,
           source_properties, catalog_presence_status, last_seen_in_catalog_at, last_catalog_processed_at
-        ) VALUES (
-          'dgt-cameras', $1, $2, $3, $4, $5, $6, $7,
-          ST_SetSRID(ST_MakePoint($8, $9), 4326), $10, $11, $12, $13, $14::jsonb,
-          'PRESENT', now(), now()
         )
+        SELECT
+          'dgt-cameras', $1, camera.external_id, camera.road_name, camera.kilometer_point, camera.direction,
+          camera.latitude, camera.longitude,
+          ST_SetSRID(ST_MakePoint(camera.longitude, camera.latitude), 4326),
+          camera.province_code, camera.source_date, camera.image_url, camera.image_external_id,
+          camera.source_properties, 'PRESENT', now(), now()
+        FROM incoming AS camera
         ON CONFLICT (source_id, external_id) DO UPDATE SET
           raw_record_id = EXCLUDED.raw_record_id,
           road_name = EXCLUDED.road_name,
@@ -175,15 +210,11 @@ export async function normalizeDgtCameraCapture(row: CameraRawRecordRow) {
             THEN NULL ELSE traffic_cameras.image_error END,
           updated_at = now()
         RETURNING (xmax = 0) AS inserted`,
-        [
-          row.id, camera.externalId, camera.roadName, camera.kilometerPoint,
-          camera.direction, camera.latitude, camera.longitude, camera.longitude,
-          camera.latitude, camera.provinceCode, camera.sourceDate, camera.imageUrl,
-          camera.imageExternalId, JSON.stringify(camera.sourceProperties)
-        ]
+        [row.id, JSON.stringify(batch)]
       );
-      if (saved.rows[0]?.inserted) inserted += 1;
-      else updated += 1;
+      const batchInserted = saved.rows.filter((camera) => camera.inserted).length;
+      inserted += batchInserted;
+      updated += saved.rows.length - batchInserted;
     }
 
     // A non-empty valid subset is not proof of a complete provider catalogue.
