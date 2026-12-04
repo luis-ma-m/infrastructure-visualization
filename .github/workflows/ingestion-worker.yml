@@ -1,6 +1,10 @@
 name: Ingestion worker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ingestion-worker.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -49,7 +53,7 @@ jobs:
           console.log("All required worker secrets are present (values not displayed).");
           NODE
       - name: Activate DGT eTraffic in Neon
-        if: github.event_name == 'workflow_dispatch' && inputs.activate_etraffic == true
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.activate_etraffic == true)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_SSL: "true"
