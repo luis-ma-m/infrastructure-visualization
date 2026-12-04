@@ -65,6 +65,7 @@ export async function GET(request: Request) {
     const dbError = error && typeof error === "object" ? error : {};
     console.error("GET /api/v1/cameras failed", {
       errorName: error instanceof Error ? error.name : "UnknownError",
+      message: error instanceof Error ? error.message : "Unknown database error",
       code: "code" in dbError ? dbError.code : undefined,
       constraint: "constraint" in dbError ? dbError.constraint : undefined,
       table: "table" in dbError ? dbError.table : undefined,

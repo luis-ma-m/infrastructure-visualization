@@ -43,16 +43,18 @@ jobs:
           await client.connect();
           try {
             const migrationFiles = (await readdir("database/migrations"))
-              .filter((file) => /^\d+_.*\.sql$/.test(file))
+              .filter((file) => /^[0-9]+_.*\.sql$/.test(file))
               .sort();
             const expectedMigrations = [
               "0001_initial_schema.sql", "0002_dgt_srti_metadata.sql", "0003_versioned_event_history.sql",
               "0004_dgt_ettraffic_and_cameras.sql", "0005_source_consistent_event_captures.sql",
               "0006_durable_process_scheduler.sql", "0007_capture_idempotency_and_lease_tokens.sql",
-              "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql"
+              "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql",
+              "0011_repair_camera_catalog_schema.sql", "0012_territorial_indicators.sql",
+              "0013_static_indicator_observations.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
-              throw new Error(`Expected migrations 0001–0010 in order; found: ${migrationFiles.join(", ")}`);
+              throw new Error(`Expected migrations 0001–0013 in order; found: ${migrationFiles.join(", ")}`);
             }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
@@ -71,6 +73,9 @@ jobs:
                 to_regclass('public.road_event_history_event_raw_parser_uidx') IS NOT NULL AS versioned_history_key,
                 to_regclass('public.traffic_cameras') IS NOT NULL AS has_traffic_cameras,
                 to_regclass('public.source_alert_states') IS NOT NULL AS has_source_alert_states,
+                to_regclass('public.static_indicator_observations') IS NOT NULL AS has_static_indicator_observations,
+                to_regclass('public.territorial_indicators') IS NOT NULL AS has_territorial_indicators,
+                to_regclass('public.administrative_areas') IS NOT NULL AS has_administrative_areas,
                 to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
                 EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
                 (SELECT selected_for_new_incidents FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_selected,
@@ -95,6 +100,9 @@ jobs:
               versioned_history_key: checks.versioned_history_key === true,
               has_traffic_cameras: checks.has_traffic_cameras === true,
               has_source_alert_states: checks.has_source_alert_states === true,
+              has_static_indicator_observations: checks.has_static_indicator_observations === true,
+              has_territorial_indicators: checks.has_territorial_indicators === true,
+              has_administrative_areas: checks.has_administrative_areas === true,
               has_source_capture_key: checks.has_source_capture_key === true,
               has_source_consistency_fk: checks.has_source_consistency_fk === true,
               etraffic_selected: checks.etraffic_selected === true,
@@ -119,16 +127,20 @@ jobs:
               }, null, 2));
               throw new Error("PostGIS migration verification failed");
             }
+            const requiredCameraColumns = [
+              "catalog_presence_status", "last_seen_in_catalog_at", "last_catalog_processed_at",
+              "image_status", "image_checked_at", "image_fetched_at", "image_etag",
+              "image_last_modified", "image_content_hash", "image_content_length", "image_error"
+            ];
             const cameraColumns = await client.query(`
-              SELECT
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'catalog_presence_status') AS has_catalog_presence,
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_status') AS has_image_status,
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_fetched_at') AS has_image_fetched_at,
-                EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'traffic_cameras' AND column_name = 'image_etag') AS has_image_etag
+              SELECT column_name
+              FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'traffic_cameras'
             `);
-            if (cameraColumns.rows[0].has_catalog_presence &&
-                (!cameraColumns.rows[0].has_image_status || !cameraColumns.rows[0].has_image_fetched_at || !cameraColumns.rows[0].has_image_etag)) {
-              throw new Error("Camera freshness migration is incomplete");
+            const actualCameraColumns = new Set(cameraColumns.rows.map((row) => row.column_name));
+            const missingCameraColumns = requiredCameraColumns.filter((column) => !actualCameraColumns.has(column));
+            if (missingCameraColumns.length) {
+              throw new Error(`Camera catalogue schema is missing columns: ${missingCameraColumns.join(", ")}`);
             }
             const payload = Buffer.from("raw-payload-integrity-test");
             const hash = createHash("sha256").update(payload).digest("hex");
@@ -296,6 +308,36 @@ jobs:
               }
             }
             console.log("PostGIS migrations, raw integrity, parser history, cameras and process leases verified:", checks.postgis_version);
+          } finally {
+            await client.end();
+          }
+          NODE
+      - name: Import and verify Spanish static indicator datasets
+        env:
+          DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
+        run: |
+          npm run data:import:spain
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          await client.connect();
+          try {
+            const result = await client.query(`
+              SELECT
+                (SELECT count(*)::int FROM static_indicator_observations) AS observations,
+                (SELECT count(DISTINCT dataset_id)::int FROM static_indicator_observations) AS datasets,
+                (SELECT count(*)::int FROM administrative_areas WHERE level='AUTONOMOUS_COMMUNITY') AS communities,
+                (SELECT count(*)::int FROM administrative_areas WHERE level='AUTONOMOUS_CITY') AS autonomous_cities,
+                (SELECT count(*)::int FROM static_indicator_observations WHERE geographic_level='COUNTRY') AS national_rows,
+                (SELECT count(*)::int FROM static_indicator_observations WHERE geographic_level='AUTONOMOUS_COMMUNITY') AS regional_rows,
+                (SELECT count(*)::int FROM static_indicator_observations WHERE geographic_level='NON_ADMINISTRATIVE_AGGREGATE') AS aggregate_rows
+            `);
+            const row = result.rows[0];
+            if (row.observations !== 534 || row.datasets !== 8 || row.communities !== 17 || row.autonomous_cities !== 2 ||
+                row.national_rows !== 330 || row.regional_rows !== 196 || row.aggregate_rows !== 8) {
+              throw new Error("Spanish static data import assertion failed: " + JSON.stringify(row));
+            }
+            console.log("Spanish static data import verified:", JSON.stringify(row));
           } finally {
             await client.end();
           }

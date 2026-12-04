@@ -54,8 +54,8 @@ async function enqueueDueCaptures() {
         AND source.enabled = true
         AND schedule.next_run_at <= now()
       ORDER BY schedule.next_run_at
-      FOR UPDATE OF schedule SKIP LOCKED
       LIMIT 50
+      FOR UPDATE OF schedule SKIP LOCKED
     `);
     for (const row of due.rows) {
       const scheduledFor = new Date(row.next_run_at);
@@ -96,8 +96,8 @@ async function claimJob() {
           OR (job.status = 'PROCESSING' AND job.locked_until < now())
         )
       ORDER BY job.available_at, job.scheduled_for, job.created_at
-      FOR UPDATE OF job SKIP LOCKED
       LIMIT 10
+      FOR UPDATE OF job SKIP LOCKED
     `);
     for (const job of candidates.rows) {
       const leaseToken = randomUUID();
@@ -409,7 +409,7 @@ async function runJob(job) {
 async function tick() {
   await enqueueDueCaptures();
   try {
-    await refreshAlertStates();
+    await refreshAlertStates(pool);
   } catch (error) {
     log("error", "Alert state refresh failed; continuing ingestion", { error: error instanceof Error ? error.message : String(error) });
   }
@@ -426,14 +426,25 @@ async function shutdown(signal) {
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
-log("info", "Worker started", { pollIntervalMs, concurrency });
-while (!stopping) {
+const runOnce = process.argv.includes("--once") || process.env.WORKER_RUN_ONCE === "true";
+
+log("info", "Worker started", { pollIntervalMs, concurrency, runOnce });
+if (runOnce) {
   try {
     await tick();
-  } catch (error) {
-    log("error", "Worker polling cycle failed", { error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    await pool.end();
+    log("info", "Worker stopped cleanly", { runOnce: true });
   }
-  if (!stopping) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+} else {
+  while (!stopping) {
+    try {
+      await tick();
+    } catch (error) {
+      log("error", "Worker polling cycle failed", { error: error instanceof Error ? error.message : String(error) });
+    }
+    if (!stopping) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+  }
+  await pool.end();
+  log("info", "Worker stopped cleanly", { runOnce: false });
 }
-await pool.end();
-log("info", "Worker stopped cleanly");
