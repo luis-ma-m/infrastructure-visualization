@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { refreshAlertStates } from "./alert-state.mjs";
+import { drainQueue } from "./drain-queue.mjs";
 
 const { Pool } = pg;
 const databaseUrl = process.env.DATABASE_URL;
@@ -11,6 +12,10 @@ const workerId = process.env.WORKER_ID || `roadintel-${process.pid}-${randomUUID
 const pollIntervalMs = Number(process.env.WORKER_POLL_INTERVAL_MS || 15000);
 const concurrency = Math.min(8, Math.max(1, Number(process.env.WORKER_CONCURRENCY || 1)));
 const leaseSeconds = 900;
+const maxBatchesPerCycle = Number(process.env.WORKER_MAX_BATCHES_PER_CYCLE || 2);
+if (!Number.isInteger(maxBatchesPerCycle) || maxBatchesPerCycle < 1 || maxBatchesPerCycle > 20) {
+  throw new Error("WORKER_MAX_BATCHES_PER_CYCLE must be an integer between 1 and 20");
+}
 
 if (!databaseUrl) throw new Error("DATABASE_URL is required by the worker");
 if (!apiBaseUrlValue) throw new Error("API_BASE_URL is required by the worker");
@@ -413,8 +418,17 @@ async function tick() {
   } catch (error) {
     log("error", "Alert state refresh failed; continuing ingestion", { error: error instanceof Error ? error.message : String(error) });
   }
-  const jobs = await Promise.all(Array.from({ length: concurrency }, () => claimJob()));
-  await Promise.all(jobs.filter(Boolean).map(runJob));
+
+  // A capture can enqueue its normalization job. Drain a small bounded number
+  // of batches so dependent work is not stranded until the next cron trigger.
+  const result = await drainQueue({
+    maxBatches: maxBatchesPerCycle,
+    claimBatch: () => Promise.all(Array.from({ length: concurrency }, () => claimJob())),
+    processBatch: (jobs) => Promise.all(jobs.map(runJob))
+  });
+  if (result.jobsProcessed > 0) {
+    log("info", "Worker cycle drained ingestion queue", result);
+  }
 }
 
 async function shutdown(signal) {
