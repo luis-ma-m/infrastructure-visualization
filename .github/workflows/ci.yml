@@ -43,7 +43,7 @@ jobs:
           await client.connect();
           try {
             const migrationFiles = (await readdir("database/migrations"))
-              .filter((file) => /^\d+_.*\.sql$/.test(file))
+              .filter((file) => /^[0-9]+_.*\.sql$/.test(file))
               .sort();
             const expectedMigrations = [
               "0001_initial_schema.sql", "0002_dgt_srti_metadata.sql", "0003_versioned_event_history.sql",
