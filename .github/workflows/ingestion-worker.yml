@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      activate_etraffic:
+        description: "Enable DGT eTraffic capture and its five-minute Neon schedule"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +47,48 @@ jobs:
             process.exit(1);
           }
           console.log("All required worker secrets are present (values not displayed).");
+          NODE
+      - name: Activate DGT eTraffic in Neon
+        if: github.event_name == 'workflow_dispatch' && inputs.activate_etraffic == true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SSL: "true"
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+          const pool = new pg.Pool({
+            connectionString: process.env.DATABASE_URL,
+            ssl: { rejectUnauthorized: true },
+            max: 2,
+            connectionTimeoutMillis: 10000
+          });
+          const client = await pool.connect();
+          try {
+            await client.query("BEGIN");
+            const source = await client.query(
+              "SELECT selected_for_new_incidents FROM data_sources WHERE id = 'dgt-ettraffic' FOR UPDATE"
+            );
+            if (source.rowCount !== 1 || source.rows[0].selected_for_new_incidents !== true) {
+              throw new Error("Refusing activation: dgt-ettraffic is not the selected source for new incidents");
+            }
+            const enabledSource = await client.query(
+              "UPDATE data_sources SET enabled = true, updated_at = now() WHERE id = 'dgt-ettraffic' RETURNING id"
+            );
+            const enabledSchedule = await client.query(
+              "UPDATE source_process_schedules SET enabled = true, interval_seconds = 300, next_run_at = now(), updated_at = now() WHERE source_id = 'dgt-ettraffic' AND process_type = 'CAPTURE' RETURNING source_id"
+            );
+            if (enabledSource.rowCount !== 1 || enabledSchedule.rowCount !== 1) {
+              throw new Error("Refusing partial activation: expected source and capture schedule rows");
+            }
+            await client.query("COMMIT");
+            console.log("DGT eTraffic source and five-minute capture schedule enabled in Neon.");
+          } catch (error) {
+            await client.query("ROLLBACK").catch(() => undefined);
+            throw error;
+          } finally {
+            client.release();
+            await pool.end();
+          }
           NODE
       - name: Run one ingestion-worker cycle
         env:
