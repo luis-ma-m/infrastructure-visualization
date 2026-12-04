@@ -8,6 +8,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY workers/ingestion-worker.mjs ./workers/ingestion-worker.mjs
 COPY workers/alert-state.mjs ./workers/alert-state.mjs
+COPY workers/drain-queue.mjs ./workers/drain-queue.mjs
 
 USER node
 CMD ["node", "workers/ingestion-worker.mjs"]
