@@ -1,7 +1,6 @@
 name: Ingestion worker
 
 on:
-  push:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
