@@ -26,6 +26,22 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Validate required GitHub Actions secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          API_ALLOWED_HOSTS: ${{ secrets.API_ALLOWED_HOSTS }}
+          INGESTION_API_TOKEN: ${{ secrets.INGESTION_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const required = ["DATABASE_URL", "API_BASE_URL", "API_ALLOWED_HOSTS", "INGESTION_API_TOKEN"];
+          const missing = required.filter((name) => !process.env[name]?.trim());
+          if (missing.length) {
+            console.error(`Missing GitHub Actions secrets: ${missing.join(", ")}`);
+            process.exit(1);
+          }
+          console.log("All required worker secrets are present (values not displayed).");
+          NODE
       - name: Run one ingestion-worker cycle
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
