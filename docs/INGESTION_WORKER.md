@@ -1,6 +1,6 @@
 # Independent ingestion worker
 
-The worker is a Node.js process, not a Vercel Function, and does not depend on browser traffic or user sessions. In production, GitHub Actions starts it in one-shot mode on the five-minute schedule; the same process can also run persistently on a dedicated host.
+The worker is a Node.js process, not a Vercel Function, and does not depend on browser traffic or user sessions. In production, GitHub Actions starts it in one-shot mode after pushes to `main` and on the five-minute schedule; the same process can also run persistently on a dedicated host.
 
 ## Architecture
 
