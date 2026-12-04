@@ -330,12 +330,12 @@ jobs:
         env:
           DATABASE_URL: postgresql://roadintel:roadintel_local@localhost:5432/road_intelligence
         run: |
-          docker run --rm --network host \
+          docker run --rm --network host --entrypoint node \
             -e DATABASE_URL="$DATABASE_URL" \
             -e API_BASE_URL="https://localhost" \
             -e API_ALLOWED_HOSTS="localhost" \
             -e INGESTION_API_TOKEN="ci-only-not-a-real-secret" \
-            road-intelligence-worker:ci --once | tee worker-one-shot.log
+            road-intelligence-worker:ci workers/ingestion-worker.mjs --once | tee worker-one-shot.log
           grep "Worker stopped cleanly" worker-one-shot.log
       - name: Check worker syntax when present
         if: hashFiles('workers/ingestion-worker.mjs') != ''
