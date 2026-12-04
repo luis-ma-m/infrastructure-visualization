@@ -6,6 +6,8 @@ import type { RoadEvent, RoadSegmentFeatureCollection, TrafficCamera } from "@/l
 
 type Props = {
   events: RoadEvent[];
+  territorialIndicators: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: { areaCode: string; areaName: string; value: number; unit?: string | null; periodEnd?: string | null } }> };
+  showTerritorialIndicators: boolean;
   roadSegments: RoadSegmentFeatureCollection;
   onViewportChange: (bbox: string) => void;
   cameras: TrafficCamera[];
@@ -18,9 +20,12 @@ type Props = {
   showRoads: boolean;
 };
 
-const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "https://demotiles.maplibre.org/style.json";
+const mapTilerKey = process.env.NEXT_PUBLIC_MAPTILER_KEY;
+const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL || (mapTilerKey
+  ? `https://api.maptiler.com/maps/streets-v2/style.json?key=${mapTilerKey}`
+  : "https://tiles.openfreemap.org/styles/liberty");
 
-export function RoadMap({ events, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
+export function RoadMap({ events, territorialIndicators, showTerritorialIndicators, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -52,9 +57,42 @@ export function RoadMap({ events, roadSegments, onViewportChange, cameras, selec
     };
     map.on("load", () => {
       map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("territorial-indicators", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7, paint: {
+        "fill-color": ["case", ["==", ["get", "normalizedValue"], null], "#64748b", ["interpolate", ["linear"], ["to-number", ["get", "normalizedValue"], 0], 0, "#e5f5f9", 0.25, "#99d8c9", 0.5, "#2ca25f", 0.75, "#fdae61", 1, "#d7191c"]],
+        "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
+      }});
+      map.addLayer({ id: "territorial-indicators-outline", type: "line", source: "territorial-indicators", maxzoom: 7, paint: { "line-color": "#f8fafc", "line-width": 1.15, "line-opacity": 0.9 } });
+      map.on("click", "territorial-indicators-fill", (event) => {
+        const feature = event.features?.[0];
+        const properties = feature?.properties;
+        if (!properties) return;
+        const content = document.createElement("div");
+        content.style.minWidth = "180px";
+        const heading = document.createElement("strong");
+        heading.textContent = String(properties.areaName ?? "Autonomous community");
+        const value = document.createElement("div");
+        value.style.marginTop = "6px";
+        value.style.fontSize = "18px";
+        value.style.fontWeight = "700";
+        const numericValue = Number(properties.value);
+        value.textContent = Number.isFinite(numericValue)
+          ? numericValue.toLocaleString("en-GB", { maximumFractionDigits: 2 }) + " " + String(properties.unit ?? "")
+          : "No data";
+        const detail = document.createElement("small");
+        detail.style.display = "block";
+        detail.style.marginTop = "5px";
+        detail.textContent = "Reference year: " + String(properties.year ?? "unknown");
+        content.append(heading, value, detail);
+        new maplibregl.Popup({ closeButton: true, closeOnClick: true })
+          .setLngLat(event.lngLat).setDOMContent(content).addTo(map);
+      });
+      map.on("mouseenter", "territorial-indicators-fill", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "territorial-indicators-fill", () => { map.getCanvas().style.cursor = ""; });
       map.addLayer({
         id: "road-segments-line",
         type: "line",
+        minzoom: 7,
         source: "road-segments",
         layout: { visibility: "visible" },
         paint: {
@@ -147,8 +185,13 @@ export function RoadMap({ events, roadSegments, onViewportChange, cameras, selec
       const source = map.getSource("road-events") as maplibregl.GeoJSONSource | undefined;
       const cameraSource = map.getSource("traffic-cameras") as maplibregl.GeoJSONSource | undefined;
       const roadSource = map.getSource("road-segments") as maplibregl.GeoJSONSource | undefined;
-      if (!source || !cameraSource || !roadSource) return;
+      const territorialSource = map.getSource("territorial-indicators") as maplibregl.GeoJSONSource | undefined;
+      if (!source || !cameraSource || !roadSource || !territorialSource) return;
       roadSource.setData(roadSegments as never);
+      territorialSource.setData(territorialIndicators as never);
+      for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {
+        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");
+      }
       cameraSource.setData({
         type: "FeatureCollection",
         features: cameras.map((camera) => ({
@@ -187,7 +230,7 @@ export function RoadMap({ events, roadSegments, onViewportChange, cameras, selec
     };
     if (map.isStyleLoaded()) update();
     else map.once("load", update);
-  }, [events, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
+  }, [events, territorialIndicators, showTerritorialIndicators, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
 
   return <div ref={containerRef} className="map-canvas" aria-label="Interactive road intelligence map" />;
 }
