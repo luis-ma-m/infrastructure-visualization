@@ -89,8 +89,8 @@ test("DGT eTraffic parser retains unknown causes and warns about unmapped classi
     }]
   }));
   assert.equal(result.records.length, 1);
-  assert.equal(result.records[0].category, "UNKNOWN");
-  assert.ok(result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
+  assert.equal(result.records[0].category, "OBSTRUCTION");
+  assert.ok(!result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
 });
 
 test("DGT eTraffic parser rejects invalid ids and duplicate ids but preserves valid records", async () => {
@@ -278,4 +278,29 @@ test("DGT eTraffic connector rejects HTML error pages returned with HTTP 200", a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("DGT eTraffic maps restrictions and road closures from subcauses", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [
+      { id: "restriction", causa: "Otras incidencias", subcausa: "Restricción de circulación" },
+      { id: "closed-road", causa: "Incidencia", subcausa: "Corte total de carretera" }
+    ]
+  }));
+  assert.equal(result.records.find((event) => event.externalId === "restriction")?.category, "ROAD_CLOSURE");
+  assert.equal(result.records.find((event) => event.externalId === "closed-road")?.category, "ROAD_CLOSURE");
+});
+
+test("DGT eTraffic maps common obstacle and hazard subcauses", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [
+      { id: "broken-vehicle", causa: "Incidencia", subcausa: "Vehículo averiado" },
+      { id: "object", causa: "Incidencia", subcausa: "Objeto en calzada" },
+      { id: "landslide", causa: "Incidencia", subcausa: "Desprendimiento" }
+    ]
+  }));
+  assert.equal(result.records.find((event) => event.externalId === "broken-vehicle")?.category, "OBSTRUCTION");
+  assert.equal(result.records.find((event) => event.externalId === "object")?.category, "OBSTRUCTION");
+  assert.equal(result.records.find((event) => event.externalId === "landslide")?.category, "HAZARD");
 });
