@@ -304,3 +304,13 @@ test("DGT eTraffic maps common obstacle and hazard subcauses", async () => {
   assert.equal(result.records.find((event) => event.externalId === "object")?.category, "OBSTRUCTION");
   assert.equal(result.records.find((event) => event.externalId === "landslide")?.category, "HAZARD");
 });
+
+
+test("DGT eTraffic retains coordinate-free incidents and reports missing geometry", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{ id: "no-geometry", causa: "Accidente" }]
+  }));
+  assert.equal(result.records.length, 1);
+  assert.equal(result.records[0].geometry, null);
+  assert.ok(result.warnings.some((warning) => warning.code === "MISSING_GEOMETRY"));
+});
