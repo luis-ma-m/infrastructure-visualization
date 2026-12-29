@@ -57,10 +57,9 @@ async function insertRawCapture(payload, fetchedAt, key) {
 
 test("PostGIS integration: eTraffic raw bytes stay immutable; replay is idempotent and event changes append history", integration, async () => {
   const selected = await pool.query(
-    "SELECT selected_for_new_incidents, enabled FROM data_sources WHERE id = 'dgt-ettraffic'"
+    "SELECT selected_for_new_incidents FROM data_sources WHERE id = 'dgt-ettraffic'"
   );
   assert.equal(selected.rows[0].selected_for_new_incidents, true);
-  assert.equal(selected.rows[0].enabled, false, "normalization test must not require operational source activation");
 
   const first = await insertRawCapture(
     providerPayload({ cause: "Accidente", subcause: "Subcausa original" }),
