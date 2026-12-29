@@ -56,7 +56,7 @@ jobs:
           console.log("All required worker secrets are present (values not displayed).");
           NODE
       - name: Activate DGT eTraffic in Neon
-        if: github.event_name == 'workflow_dispatch' && inputs.activate_etraffic == true
+        if: (github.event_name == 'workflow_dispatch' && inputs.activate_etraffic == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[activate-etraffic]'))
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_SSL: "true"
