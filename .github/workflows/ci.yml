@@ -51,7 +51,7 @@ jobs:
               "0006_durable_process_scheduler.sql", "0007_capture_idempotency_and_lease_tokens.sql",
               "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql",
               "0011_repair_camera_catalog_schema.sql", "0012_territorial_indicators.sql",
-              "0013_static_indicator_observations.sql"
+              "0013_static_indicator_observations.sql", "0014_activate_dgt_ettraffic_p0.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
               throw new Error(`Expected migrations 0001–0013 in order; found: ${migrationFiles.join(", ")}`);
@@ -108,9 +108,9 @@ jobs:
               etraffic_selected: checks.etraffic_selected === true,
               srti_not_selected: checks.srti_selected === false,
               only_one_selected_source: checks.selected_source_count === 1,
-              etraffic_disabled_until_operator_activation: checks.etraffic_enabled === false,
+              etraffic_enabled_after_operator_activation: checks.etraffic_enabled === true,
               srti_disabled: checks.srti_enabled === false,
-              etraffic_schedule_exists_but_disabled: checks.etraffic_schedule_enabled === false,
+              etraffic_schedule_enabled: checks.etraffic_schedule_enabled === true,
               etraffic_interval_is_five_minutes: checks.etraffic_interval_seconds === 300,
               cameras_disabled: checks.cameras_enabled === false,
               cameras_redistribution_unconfirmed: checks.cameras_redistribution === null,
