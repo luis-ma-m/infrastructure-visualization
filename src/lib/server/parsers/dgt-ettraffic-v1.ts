@@ -66,23 +66,37 @@ function parseGeometry(value: unknown): Geometry | null {
 }
 
 function normalizeLabel(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLocaleLowerCase("es-ES") : "";
+  return typeof value === "string"
+    ? value.trim().toLocaleLowerCase("es-ES").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    : "";
 }
 
 function classify(cause: unknown, subcause: unknown): DgtEtrafficEvent["category"] {
   const normalizedCause = normalizeLabel(cause);
   const normalizedSubcause = normalizeLabel(subcause);
+  const labels = [normalizedCause, normalizedSubcause].filter(Boolean);
+  const combined = labels.join(" ");
 
-  // Cause takes precedence: an explicitly declared accident remains an accident,
-  // even when its subcause mentions a stopped vehicle.
-  if (normalizedCause === "accidente") return "ACCIDENT";
-  if (normalizedCause === "obras") return "ROADWORK";
-  if (normalizedCause === "meteorológicos".toLocaleLowerCase("es-ES")) return "WEATHER";
+  // Explicit high-level incident types always take precedence.
+  if (normalizedCause.includes("accidente")) return "ACCIDENT";
+  if (normalizedCause.includes("obra") || normalizedCause.includes("trabajo")) return "ROADWORK";
+  if (normalizedCause.includes("meteorolog") || normalizedCause.includes("climat")) return "WEATHER";
 
-  // DGT's observed eTraffic fixture includes "Vehículo detenido" as a subcause.
-  // When the parent cause is generic/unmapped, this is a traffic obstruction,
-  // not an unclassified incident.
-  if (normalizedSubcause === "vehículo detenido" || normalizedSubcause === "vehiculo detenido") return "OBSTRUCTION";
+  // Restrictions, closures and interrupted circulation are road closures even
+  // when the DGT parent cause is generic and the detail is in the subcause.
+  if (/(corte|cierre|cerrad|restriccion|prohibicion|circulacion interrumpida|via cortada)/.test(combined)) {
+    return "ROAD_CLOSURE";
+  }
+
+  // Stopped/broken vehicles and physical obstructions are traffic obstructions,
+  // not infrastructure defects. Preserve the exact DGT labels in provenance.
+  if (/(vehiculo detenido|vehiculo averiado|vehiculo inmovilizado|averia de vehiculo|obstaculo|objeto en calzada|animal en calzada|carga (caida|perdida)|derrame|escombros)/.test(combined)) {
+    return "OBSTRUCTION";
+  }
+
+  if (/(peligro|desprendimiento|derrumbe|deslizamiento|calzada deslizante)/.test(combined)) {
+    return "HAZARD";
+  }
   return "UNKNOWN";
 }
 
@@ -98,7 +112,7 @@ const STRING_FIELDS = [
 
 export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
   readonly sourceId = "dgt-ettraffic";
-  readonly parserVersion = "dgt-ettraffic-json-v2";
+  readonly parserVersion = "dgt-ettraffic-json-v3";
 
   supports(contentType: string): boolean {
     return /text\/plain|application\/json|octet-stream/i.test(contentType);
