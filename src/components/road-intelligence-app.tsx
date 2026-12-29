@@ -136,6 +136,8 @@ export function RoadIntelligenceApp() {
   const requestRef = useRef<AbortController | null>(null);
   const lastBboxRef = useRef<string | null>(null);
   const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>([]);
+  const [sourceHealth, setSourceHealth] = useState<Array<Record<string, unknown>>>([]);
+  const [sourceHealthFailed, setSourceHealthFailed] = useState(false);
   const [sourceRegistryFailed, setSourceRegistryFailed] = useState(false);
   const [territorialDataset, setTerritorialDataset] = useState("pavement-deterioration");
   const [territorialSeverity, setTerritorialSeverity] = useState("Grave");
@@ -198,6 +200,20 @@ export function RoadIntelligenceApp() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    let disposed = false;
+    const refreshSourceHealth = async () => {
+      try {
+        const response = await fetch("/api/v1/observability/sources?limit=100", { cache: "no-store" });
+        if (!response.ok) throw new Error("Source health unavailable");
+        const payload = await response.json() as { data?: Array<Record<string, unknown>> };
+        if (!disposed) { setSourceHealth(payload.data ?? []); setSourceHealthFailed(false); }
+      } catch { if (!disposed) setSourceHealthFailed(true); }
+    };
+    void refreshSourceHealth();
+    const interval = window.setInterval(() => { void refreshSourceHealth(); }, 30_000);
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     const indicatorCode = territorialIndicatorCodes[territorialDataset];
@@ -318,7 +334,7 @@ export function RoadIntelligenceApp() {
             <div className="coverage-note"><Camera size={15}/><span>{cameraError ? "Camera catalogue unavailable." : cameras.length ? `${cameras.length.toLocaleString()} cameras · last processed ${cameraCatalogue?.latestProcessedCaptureAt ? new Date(cameraCatalogue.latestProcessedCaptureAt).toLocaleString() : "not yet processed"} · pending ${cameraCatalogue?.pendingCaptures ?? 0} · failed ${cameraCatalogue?.failedCaptures ?? 0}` : "No DGT camera catalogue has been imported yet. Camera data is not assumed to be empty."}</span></div>
             <div className="coverage-note"><ShieldAlert size={15}/><span>{dataMode === "unavailable" ? "Database query failed. No demo data is substituted." : dataMode === "empty" ? "No matching normalized events in this viewport. This does not indicate safe roads." : "Only persisted normalized events are displayed; missing provider timestamps remain unknown."}</span></div>
           </>}
-          {activeNav !== "map" && activeNav !== "spain-data" && <div className="section-placeholder"><Activity size={20}/><strong>{navItems.find(n => n.id === activeNav)?.label}</strong><span>This section is part of the MVP foundation and is being built next.</span></div>}
+          {(activeNav === "analytics" || activeNav === "settings") && <div className="section-placeholder"><Activity size={20}/><strong>{navItems.find(n => n.id === activeNav)?.label}</strong><span>This section is part of the MVP foundation and is being built next.</span></div>}
           <div className="sidebar-bottom"><div className="user-row"><div className="avatar user-avatar">LM</div><div><strong>Platform admin</strong><small>Workspace owner</small></div><ChevronDown size={14}/></div><small>ROAD INTELLIGENCE · v0.1.0</small></div>
         </aside>
 
@@ -332,7 +348,24 @@ export function RoadIntelligenceApp() {
             <Metric icon={<Signal size={16}/>} label="DATA FRESHNESS" value="—" delta="No live ingestion yet" tone="neutral"/>
           </div>
 
-          {activeNav === "spain-data" ? <SpainIndicatorsPanel/> : activeNav === "map" ? <div className="map-card">
+          {activeNav === "sources" ? <section className="info-card" style={{marginBottom:20}}>
+            <div className="card-title"><Database size={16}/> <strong>Live ingestion health</strong><span>REFRESHES EVERY 30S</span></div>
+            <p>Health is derived from capture freshness, scheduled polling, pending work and consecutive failures. A stale source means the feed has stopped delivering processed captures.</p>
+            {sourceHealthFailed ? <p>Source health endpoint is unavailable. Check database connectivity and worker status.</p> : <div style={{display:"grid",gap:10}}>
+              {sourceHealth.map((source) => {
+                const status = String(source.status ?? "PENDING");
+                const statusColor = status === "HEALTHY" ? "#16794b" : status === "FAILED" || status === "STALE" ? "#b42318" : status === "DEGRADED" ? "#a15c00" : "#526579";
+                return <div key={String(source.id)} style={{display:"grid",gridTemplateColumns:"minmax(150px,1fr) auto",gap:12,alignItems:"center",padding:"12px 14px",border:"1px solid #dce5ed",borderRadius:7}}>
+                  <div><strong>{String(source.name ?? source.id)}</strong><small style={{display:"block",opacity:.72,marginTop:4}}>{String(source.id)} · {source.enabled ? "enabled" : "disabled"} · schedule {source.scheduleEnabled ? "on" : "off"}</small>
+                    <small style={{display:"block",opacity:.72,marginTop:3}}>Last processed: {source.lastSuccessfulCaptureAt ? new Date(String(source.lastSuccessfulCaptureAt)).toLocaleString() : "never"} · {source.ageSeconds == null ? "age unknown" : String(Math.floor(Number(source.ageSeconds)/60)) + " min ago"}</small>
+                    <small style={{display:"block",opacity:.72,marginTop:3}}>Accepted 24h: {String(source.recordsAccepted24h ?? 0)} · rejected: {String(source.recordsRejected24h ?? 0)} · consecutive failures: {String(source.consecutiveFailures ?? 0)}</small>
+                  </div>
+                  <span style={{fontSize:11,fontWeight:700,color:statusColor,whiteSpace:"nowrap"}}>{status}</span>
+                </div>;
+              })}
+              {sourceHealth.length === 0 && <p>No registered source health records are available.</p>}
+            </div>
+          </section> : activeNav === "spain-data" ? <SpainIndicatorsPanel/> : activeNav === "map" ? <div className="map-card">
             <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">PREVIEW</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span><span><i className="legend-dot" style={{background:"#45c6a5"}}/>Camera</span><span><i className="legend-dot" style={{background:"#2ca25f"}}/>CCAA indicator</span></div></div>
             <div className="map-content"><RoadMap events={locatedEvents} territorialIndicators={territorialIndicators} showTerritorialIndicators={showTerritorialIndicators} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={15}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description}</p><div className="detail-row"><span>Source</span><strong>{sources.find(s=>s.id===selectedEvent.sourceId)?.name}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-demo">Normalized provider record · observed: {selectedEvent.observedAt ?? "not supplied"} · captured: {selectedEvent.fetchedAt ?? "unknown"} · ingested: {selectedEvent.ingestedAt ?? "unknown"} · parser: {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={15}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized onLoad={() => void refreshCameras()} onError={() => void refreshCameras()} style={{width:"100%",height:150,objectFit:"cover",borderRadius:5,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province code</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Catalogue date</span><strong>{selectedCamera.sourceDate ?? "Not supplied"}</strong></div><div className="detail-row"><span>Catalogue presence</span><strong>{selectedCamera.catalogPresenceStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last seen in catalogue</span><strong>{selectedCamera.lastSeenInCatalogAt ? new Date(selectedCamera.lastSeenInCatalogAt).toLocaleString() : "Unknown"}</strong></div><div className="detail-row"><span>Image status</span><strong>{selectedCamera.imageStatus ?? "UNKNOWN"}</strong></div><div className="detail-row"><span>Last image received</span><strong>{selectedCamera.imageFetchedAt ? new Date(selectedCamera.imageFetchedAt).toLocaleString() : "Not received"}</strong></div><div className="detail-row"><span>Image age</span><strong>{selectedCamera.imageAgeSeconds != null ? `${Math.floor(selectedCamera.imageAgeSeconds / 60)} min ${selectedCamera.imageAgeSeconds % 60} sec` : "Unknown"}</strong></div><div className="detail-demo">{selectedCamera.imageError ?? "Images are requested only for selected cameras and cached for 60 seconds. No bulk frame downloads or image history."}</div></div>}
             </div>
