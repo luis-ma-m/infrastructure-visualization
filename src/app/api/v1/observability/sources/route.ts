@@ -29,6 +29,7 @@ export async function GET(request: Request) {
         s.enabled, s.integration_status AS "integrationStatus",
         COALESCE(schedule.interval_seconds, s.polling_interval_seconds) AS "frequencySeconds",
         schedule.enabled AS "scheduleEnabled",
+        schedule.next_run_at AS "nextRunAt",
         (SELECT MAX(r.started_at) FROM ingestion_runs r WHERE r.source_id = s.id) AS "lastIngestionAttemptAt",
         (SELECT MAX(j.started_at) FROM source_process_jobs j WHERE j.source_id = s.id) AS "lastJobAttemptAt",
         (SELECT MAX(raw.fetched_at) FROM raw_records raw WHERE raw.source_id = s.id) AS "lastCaptureAt",
@@ -85,7 +86,9 @@ export async function GET(request: Request) {
         lastProcessedCaptureAt: row.lastProcessedCaptureAt,
         intervalSeconds: row.frequencySeconds == null ? null : Number(row.frequencySeconds),
         failedJobs: Number(row.failedJobs ?? 0),
-        rejectedRecords24h: Number(row.recordsRejected24h ?? 0)
+        rejectedRecords24h: Number(row.recordsRejected24h ?? 0),
+        scheduleEnabled: Boolean(row.scheduleEnabled),
+        nextRunAt: row.nextRunAt
       }, now);
       const lastAttemptAt = [row.lastIngestionAttemptAt, row.lastJobAttemptAt]
         .filter(Boolean).map((value) => new Date(value).getTime()).sort((a,b) => b-a)[0] ?? null;
@@ -105,6 +108,7 @@ export async function GET(request: Request) {
         lastAttemptAt: lastAttemptAt == null ? null : new Date(lastAttemptAt).toISOString(),
         lastErrorAt: latestErrorAt == null ? null : new Date(latestErrorAt).toISOString(),
         ageSeconds: lastProcessedAt == null ? null : Math.max(0, Math.floor((now - lastProcessedAt) / 1000)),
+        scheduleOverdue: Boolean(row.scheduleEnabled && row.nextRunAt && new Date(row.nextRunAt).getTime() < now),
         staleAfterSeconds,
         rejectionRate24h: received + rejected > 0 ? rejected / (received + rejected) : null
       };
