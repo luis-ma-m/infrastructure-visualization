@@ -230,3 +230,52 @@ test("DGT eTraffic parser preserves timezone-naive timestamps verbatim", async (
   assert.equal(result.records[0].sourceStartTime, "2026-12-03T09:52:21");
   assert.equal(result.records[0].provenance.sourceStartTime, "2026-12-03T09:52:21");
 });
+
+
+test("DGT eTraffic maps a generic stopped-vehicle situation to an obstruction", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{
+      id: "stopped-vehicle",
+      causa: "Otras incidencias",
+      subcausa: "Vehículo detenido",
+      estado: "active",
+      geometria: JSON.stringify({ type: "Point", coordinates: [-3.7, 40.4] })
+    }]
+  }));
+  assert.equal(result.records[0].category, "OBSTRUCTION");
+  assert.ok(!result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
+});
+
+test("DGT eTraffic keeps accident classification when the subcause is a stopped vehicle", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{
+      id: "accident-stopped-vehicle",
+      causa: "Accidente",
+      subcausa: "Vehículo detenido",
+      estado: "active"
+    }]
+  }));
+  assert.equal(result.records[0].category, "ACCIDENT");
+});
+
+test("DGT eTraffic accepts already-parsed GeoJSON objects as well as JSON strings", async () => {
+  const geometry = { type: "Point", coordinates: [-3.7, 40.4] };
+  const result = await parser.parse(input({
+    situationsRecords: [{ id: "object-geometry", causa: "Accidente", geometria: geometry }]
+  }));
+  assert.deepEqual(result.records[0].geometry, geometry);
+  assert.ok(!result.warnings.some((warning) => warning.code === "INVALID_OR_UNSUPPORTED_GEOMETRY"));
+});
+
+test("DGT eTraffic connector rejects HTML error pages returned with HTTP 200", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<html>temporarily unavailable</html>", {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" }
+  });
+  try {
+    await assert.rejects(() => new DgtEtrafficConnector().fetchLatest(), /unsupported content type: text\/html/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
