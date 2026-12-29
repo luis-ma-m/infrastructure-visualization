@@ -51,8 +51,9 @@ function validCoordinates(type: Geometry["type"], coordinates: unknown): boolean
 }
 
 function parseGeometry(value: unknown): Geometry | null {
+  if (typeof value !== "string") return null;
   let parsed: unknown = value;
-  if (typeof value === "string") {
+  {
     try { parsed = JSON.parse(value); } catch { return null; }
   }
   if (!parsed || typeof parsed !== "object") return null;
@@ -67,7 +68,7 @@ function parseGeometry(value: unknown): Geometry | null {
 
 function normalizeLabel(value: unknown): string {
   return typeof value === "string"
-    ? value.trim().toLocaleLowerCase("es-ES").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    ? value.trim().toLocaleLowerCase("es-ES").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     : "";
 }
 
