@@ -26,6 +26,7 @@ export async function refreshAlertStates(database) {
       (SELECT COALESCE(SUM(job.records_rejected), 0)::int
        FROM source_process_jobs job
        WHERE job.source_id = source.id AND job.created_at > now() - interval '24 hours') AS records_rejected
+      , schedule.enabled AS schedule_enabled, schedule.next_run_at
     FROM data_sources source
     LEFT JOIN source_process_schedules schedule
       ON schedule.source_id = source.id AND schedule.process_type = 'CAPTURE'
@@ -41,15 +42,26 @@ export async function refreshAlertStates(database) {
       });
     }
 
-    if (source.enabled && source.interval_seconds != null && source.last_processed_at) {
+    if (source.enabled && source.schedule_enabled && source.interval_seconds != null) {
       const staleAfterSeconds = Math.max(Number(source.interval_seconds) * 2, 600);
-      const ageSeconds = (Date.now() - new Date(source.last_processed_at).getTime()) / 1000;
-      if (Number.isFinite(ageSeconds) && ageSeconds > staleAfterSeconds) {
-        activeAlerts.push({
-          type: "STALE_SOURCE",
-          fingerprint: "stale-processed-capture",
-          details: { ageSeconds: Math.floor(ageSeconds), staleAfterSeconds }
-        });
+      if (source.last_processed_at) {
+        const ageSeconds = (Date.now() - new Date(source.last_processed_at).getTime()) / 1000;
+        if (Number.isFinite(ageSeconds) && ageSeconds > staleAfterSeconds) {
+          activeAlerts.push({
+            type: "STALE_SOURCE",
+            fingerprint: "stale-processed-capture",
+            details: { ageSeconds: Math.floor(ageSeconds), staleAfterSeconds }
+          });
+        }
+      } else if (source.next_run_at) {
+        const overdueSeconds = (Date.now() - new Date(source.next_run_at).getTime()) / 1000;
+        if (Number.isFinite(overdueSeconds) && overdueSeconds > staleAfterSeconds) {
+          activeAlerts.push({
+            type: "STALE_SOURCE",
+            fingerprint: "missing-first-capture",
+            details: { overdueSeconds: Math.floor(overdueSeconds), staleAfterSeconds, missingFirstCapture: true }
+          });
+        }
       }
     }
 
