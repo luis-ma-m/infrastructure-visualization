@@ -80,6 +80,11 @@ test("PostgreSQL observability: alert detection, deduplication and resolution us
        VALUES ($1, 'Observability integration fixture', 'CI', 'OPEN_DATA', 60, true, 'ACTIVE')`,
       [sourceId]
     );
+    await client.query(
+      `INSERT INTO source_process_schedules (source_id, process_type, enabled, interval_seconds, next_run_at)
+       VALUES ($1, 'CAPTURE', true, 60, now() - interval '30 minutes')`,
+      [sourceId]
+    );
 
     const successfulJob = await client.query(
       `INSERT INTO source_process_jobs
