@@ -33,6 +33,14 @@ test("source status prioritizes disabled, processing, failure, stale and degrade
   assert.equal(deriveSourceStatus({ ...base, failedJobs: 1 }, now), "DEGRADED");
   assert.equal(deriveSourceStatus(base, now), "HEALTHY");
   assert.equal(deriveSourceStatus({ ...base, lastProcessedCaptureAt: null }, now), "PENDING");
+  assert.equal(deriveSourceStatus({
+    ...base, lastProcessedCaptureAt: null, scheduleEnabled: true,
+    nextRunAt: "2026-12-02T14:59:00Z"
+  }, now), "STALE");
+  assert.equal(deriveSourceStatus({
+    ...base, lastProcessedCaptureAt: null, scheduleEnabled: true,
+    nextRunAt: "2026-12-02T15:09:00Z"
+  }, now), "PENDING");
 });
 
 test("source freshness threshold has a ten-minute floor", () => {
