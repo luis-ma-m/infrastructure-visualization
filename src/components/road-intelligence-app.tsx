@@ -348,24 +348,7 @@ export function RoadIntelligenceApp() {
             <Metric icon={<Signal size={16}/>} label="DATA FRESHNESS" value="—" delta="No live ingestion yet" tone="neutral"/>
           </div>
 
-          {activeNav === "sources" && <section className="info-card" style={{marginBottom:20}}>
-            <div className="card-title"><Database size={16}/> <strong>Live ingestion health</strong><span>REFRESHES EVERY 30S</span></div>
-            <p>Health is derived from capture freshness, scheduled polling, pending work and consecutive failures. A stale source means the feed has stopped delivering processed captures.</p>
-            {sourceHealthFailed ? <p>Source health endpoint is unavailable. Check database connectivity and worker status.</p> : <div style={{display:"grid",gap:10}}>
-              {sourceHealth.map((source) => {
-                const status = String(source.status ?? "PENDING");
-                const statusColor = status === "HEALTHY" ? "#16794b" : status === "FAILED" || status === "STALE" ? "#b42318" : status === "DEGRADED" ? "#a15c00" : "#526579";
-                return <div key={String(source.id)} style={{display:"grid",gridTemplateColumns:"minmax(150px,1fr) auto",gap:12,alignItems:"center",padding:"12px 14px",border:"1px solid #dce5ed",borderRadius:7}}>
-                  <div><strong>{String(source.name ?? source.id)}</strong><small style={{display:"block",opacity:.72,marginTop:4}}>{String(source.id)} · {source.enabled ? "enabled" : "disabled"} · schedule {source.scheduleEnabled ? "on" : "off"}</small>
-                    <small style={{display:"block",opacity:.72,marginTop:3}}>Last processed: {source.lastSuccessfulCaptureAt ? new Date(String(source.lastSuccessfulCaptureAt)).toLocaleString() : "never"} · {source.ageSeconds == null ? "age unknown" : String(Math.floor(Number(source.ageSeconds)/60)) + " min ago"}</small>
-                    <small style={{display:"block",opacity:.72,marginTop:3}}>Accepted 24h: {String(source.recordsAccepted24h ?? 0)} · rejected: {String(source.recordsRejected24h ?? 0)} · consecutive failures: {String(source.consecutiveFailures ?? 0)}</small>
-                  </div>
-                  <span style={{fontSize:11,fontWeight:700,color:statusColor,whiteSpace:"nowrap"}}>{status}</span>
-                </div>;
-              })}
-              {sourceHealth.length === 0 && <p>No registered source health records are available.</p>}
-            </div>
-          </section>}
+          {activeNav === "sources" && <ObservabilityPanel/>}
           {activeNav === "spain-data" && <SpainIndicatorsPanel/>}
           {activeNav === "map" && <div className="map-card">
             <div className="map-toolbar"><div className="map-title"><MapIcon size={16}/><strong>Global road intelligence map</strong><span className="map-status">PREVIEW</span></div><div className="map-legend"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span><span><i className="legend-dot" style={{background:"#45c6a5"}}/>Camera</span><span><i className="legend-dot" style={{background:"#2ca25f"}}/>CCAA indicator</span></div></div>
