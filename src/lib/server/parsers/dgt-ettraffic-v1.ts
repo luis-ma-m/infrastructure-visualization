@@ -163,6 +163,8 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       const geometry = parseGeometry(row.geometria);
       if (row.geometria != null && !geometry) {
         warnings.push({ sourceItemId: externalId, code: "INVALID_OR_UNSUPPORTED_GEOMETRY", message: "Geometry was retained in provenance but not promoted to PostGIS" });
+      } else if (row.geometria == null) {
+        warnings.push({ sourceItemId: externalId, code: "MISSING_GEOMETRY", message: "The event was retained without coordinates and must be shown in the unlocated-events list" });
       }
       const cause = asString(row.causa);
       const subcause = asString(row.subcausa);
