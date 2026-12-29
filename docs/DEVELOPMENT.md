@@ -152,7 +152,7 @@ Before enabling scheduled ingestion, add per-source mutual exclusion for ingesti
 
 ### DGT eTraffic P0 activation and P1 monitoring
 
-Migration `0013_activate_dgt_ettraffic_p0.sql` enables the eTraffic source and its five-minute CAPTURE schedule. Apply it only after confirming the ingestion worker is running with `DATABASE_URL`, `API_BASE_URL`, `API_ALLOWED_HOSTS` and `INGESTION_API_TOKEN`. The migration does not start or provision the worker process. After the first capture, inspect the immutable raw record and normalization diagnostics before relying on the resulting events. Do not redistribute DGT data externally until the applicable DGT terms have been reviewed.
+Migration `0014_activate_dgt_ettraffic_p0.sql` enables the eTraffic source and its five-minute CAPTURE schedule. Apply it only after confirming the ingestion worker is running with `DATABASE_URL`, `API_BASE_URL`, `API_ALLOWED_HOSTS` and `INGESTION_API_TOKEN`. The migration does not start or provision the worker process. After the first capture, inspect the immutable raw record and normalization diagnostics before relying on the resulting events. Do not redistribute DGT data externally until the applicable DGT terms have been reviewed.
 
 The versioned eTraffic parser maps common restriction/closure phrases to `ROAD_CLOSURE`, stopped or broken vehicles and objects in the carriageway to `OBSTRUCTION`, and explicit hazards such as landslides to `HAZARD`. The exact original cause and subcause remain in provenance. Unrecognized phrases remain `UNKNOWN`.
 
