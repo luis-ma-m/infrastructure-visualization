@@ -158,10 +158,10 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       if (rawStatus !== null && status === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_STATUS", message: "Provider status retained without canonical status mapping" });
       }
+      const category = classify(cause, subcause);
       if (subcause !== null && category === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_SUBCLASSIFICATION", message: "Subcause retained in provenance; no canonical subcause mapping is configured" });
       }
-      const category = classify(cause, subcause);
       if (category === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_CLASSIFICATION", message: "Provider classification retained without canonical category mapping" });
       }
