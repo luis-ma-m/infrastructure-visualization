@@ -241,9 +241,10 @@ jobs:
               const schedules = await client.query("SELECT source_id, enabled, interval_seconds FROM source_process_schedules ORDER BY source_id");
               const enabledSchedules = schedules.rows.filter((schedule) => schedule.enabled);
               const etrafficSchedule = schedules.rows.find((schedule) => schedule.source_id === "dgt-ettraffic");
-              if (enabledSchedules.length !== 0 || !etrafficSchedule ||
-                  etrafficSchedule.enabled !== false || etrafficSchedule.interval_seconds !== 300) {
-                throw new Error("eTraffic schedule must exist at five-minute cadence but remain disabled; no source schedules may be enabled after migrations");
+              if (enabledSchedules.length !== 1 || enabledSchedules[0]?.source_id !== "dgt-ettraffic" ||
+                  !etrafficSchedule || etrafficSchedule.enabled !== true ||
+                  etrafficSchedule.interval_seconds !== 300) {
+                throw new Error("Only the DGT eTraffic schedule may be enabled, at a five-minute cadence");
               }
               const lockJob = await client.query(
                 "INSERT INTO source_process_jobs (source_id, process_type, idempotency_key) VALUES ('osm', 'CAPTURE', 'ci-atomic-lease-test') RETURNING id"
