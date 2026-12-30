@@ -122,7 +122,7 @@ const STRING_FIELDS = [
 
 export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
   readonly sourceId = "dgt-ettraffic";
-  readonly parserVersion = "dgt-ettraffic-json-v3";
+  readonly parserVersion = "dgt-ettraffic-json-v4";
 
   supports(contentType: string): boolean {
     return /text\/plain|application\/json|octet-stream/i.test(contentType);
