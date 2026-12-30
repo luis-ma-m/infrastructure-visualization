@@ -180,7 +180,7 @@ export function RoadMap({ events, countryFilter, territorialIndicators, showTerr
       map.addLayer({ id: "france-departments-outline", type: "line", source: "france-administrative-areas", filter: ["==", ["get", "level"], "DEPARTMENT"], minzoom: 6.5, maxzoom: 9, paint: { "line-color": "#5268b0", "line-width": 1.1, "line-opacity": 0.75 } });
       map.addLayer({ id: "france-communes-fill", type: "fill", source: "france-administrative-areas", filter: ["==", ["get", "level"], "COMMUNE"], minzoom: 9, paint: { "fill-color": "#4c63a8", "fill-opacity": 0.018, "fill-outline-color": "#4c63a8" } });
       map.addLayer({ id: "france-communes-outline", type: "line", source: "france-administrative-areas", filter: ["==", ["get", "level"], "COMMUNE"], minzoom: 9, paint: { "line-color": "#5268b0", "line-width": 0.65, "line-opacity": 0.65 } });
-      const fitAdministrativeFeature = (feature: maplibregl.MapGeoJSONFeature | undefined) => {
+      const fitAdministrativeFeature = (feature: GeoJSON.Feature | undefined) => {
         if (!feature) return;
         const geometry = feature.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
         const bounds = new maplibregl.LngLatBounds();
