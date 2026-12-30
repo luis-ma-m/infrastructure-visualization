@@ -10,9 +10,10 @@ This file tracks what is implemented in PR #29 and what remains deliberately blo
   - creates source coverage metadata;
   - seeds public France source registry entries with authentication type NONE;
   - creates disabled capture schedules for the directly pollable public feeds.
-- `GET /api/v1/administrative-areas`: country/level/parent/bbox-filtered GeoJSON.
-- `GET /api/v1/road-section-conditions`: bounded, country/year-filtered GeoJSON for IQRN-style section data.
-- `GET /api/v1/historical-crashes`: bounded, year-filtered crash features, retaining location precision and avoiding invented coordinates.
+- Canonical country-scoped routes: `GET /api/v1/{country}/administrative-areas`, `/api/v1/{country}/road-section-conditions`, `/api/v1/{country}/historical-crashes` and `/api/v1/{country}/sources` (ISO 3166-1 alpha-2 path segment, e.g. `/api/v1/fr/...` or `/api/v1/es/...`).
+- Every country-scoped response includes top-level `country` and `countryCode` fields, in addition to the country filter used by the query. A conflicting `?country=` query parameter is rejected with HTTP 400.
+- Existing unscoped routes remain available for backwards compatibility; new integrations should use the country-scoped routes.
+- Administrative areas support level/parent/bbox filters; road-section conditions and historical crashes support year/bbox filters and bounded GeoJSON output. Crash records retain location precision and do not receive invented coordinates.
 
 ## Not yet implemented / not to be marked complete
 
