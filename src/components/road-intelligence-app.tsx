@@ -135,6 +135,7 @@ export function RoadIntelligenceApp() {
   const [eventsTruncated, setEventsTruncated] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const lastBboxRef = useRef<string | null>(null);
+  const lastZoomRef = useRef(4.1);
   const [sourceRegistry, setSourceRegistry] = useState<DataSource[]>([]);
   const [sourceRegistryFailed, setSourceRegistryFailed] = useState(false);
   const [territorialDataset, setTerritorialDataset] = useState("pavement-deterioration");
@@ -145,13 +146,15 @@ export function RoadIntelligenceApp() {
   const [showEvents, setShowEvents] = useState(true);
   const [showFrenchAreas, setShowFrenchAreas] = useState(true);
   const [frenchAreas, setFrenchAreas] = useState<{ type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> }>({ type: "FeatureCollection", features: [] });
+  const [frenchCommunes, setFrenchCommunes] = useState<{ type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> }>({ type: "FeatureCollection", features: [] });
   const [frenchRoadSections, setFrenchRoadSections] = useState<{ type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> }>({ type: "FeatureCollection", features: [] });
   const [frenchLayerStatus, setFrenchLayerStatus] = useState<"loading" | "ready" | "empty" | "unavailable">("loading");
   const [territorialError, setTerritorialError] = useState(false);
 
 
-  const handleViewportChange = useCallback(async (bbox: string) => {
+  const handleViewportChange = useCallback(async (bbox: string, zoom = lastZoomRef.current) => {
     lastBboxRef.current = bbox;
+    lastZoomRef.current = zoom;
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
@@ -160,13 +163,15 @@ export function RoadIntelligenceApp() {
     const franceEventsParams = new URLSearchParams({ bbox, limit: "500", includeUnlocated: "true", country: "FR" });
     const franceRoadParams = new URLSearchParams({ bbox, limit: "3000", country: "FR" });
     const franceConditionParams = new URLSearchParams({ bbox, limit: "3000" });
+    const franceCommunesParams = new URLSearchParams({ country: "FR", level: "COMMUNE", bbox, limit: "2000" });
     try {
-      const [eventsResponse, roadsResponse, franceEventsResponse, franceRoadsResponse, franceConditionsResponse] = await Promise.all([
+      const [eventsResponse, roadsResponse, franceEventsResponse, franceRoadsResponse, franceConditionsResponse, franceCommunesResponse] = await Promise.all([
         fetch(`/api/v1/events?${params}`, { signal: controller.signal, cache: "no-store" }),
         fetch(`/api/v1/road-segments?${roadParams}`, { signal: controller.signal, cache: "no-store" }),
         fetch(`/api/v1/events?${franceEventsParams}`, { signal: controller.signal, cache: "no-store" }),
         fetch(`/api/v1/road-segments?${franceRoadParams}`, { signal: controller.signal, cache: "no-store" }),
-        fetch(`/api/v1/fr/road-section-conditions?${franceConditionParams}`, { signal: controller.signal, cache: "no-store" })
+        fetch(`/api/v1/fr/road-section-conditions?${franceConditionParams}`, { signal: controller.signal, cache: "no-store" }),
+        zoom >= 9 ? fetch(`/api/v1/fr/administrative-areas?${franceCommunesParams}`, { signal: controller.signal, cache: "no-store" }) : Promise.resolve(null)
       ]);
       if (!eventsResponse.ok) throw new Error("Road events API unavailable");
       const payload = await eventsResponse.json() as {
@@ -189,6 +194,12 @@ export function RoadIntelligenceApp() {
       const franceRoadPayload = franceRoadsResponse.ok ? await franceRoadsResponse.json() as RoadSegmentFeatureCollection : emptyRoadSegments;
       const allRoads = [...roadPayload.features.filter((feature) => feature.properties.countryCode !== "FR"), ...franceRoadPayload.features];
       setRoadSegments({ type: "FeatureCollection", features: allRoads, count: allRoads.length, truncated: Boolean(roadPayload.truncated || franceRoadPayload.truncated) });
+      if (zoom >= 9 && franceCommunesResponse?.ok) {
+        const communesPayload = await franceCommunesResponse.json() as { type: "FeatureCollection"; features?: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
+        setFrenchCommunes({ type: "FeatureCollection", features: communesPayload.features ?? [] });
+      } else {
+        setFrenchCommunes({ type: "FeatureCollection", features: [] });
+      }
       if (franceConditionsResponse.ok) {
         const conditionPayload = await franceConditionsResponse.json() as { type: "FeatureCollection"; features?: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
         setFrenchRoadSections({ type: "FeatureCollection", features: conditionPayload.features ?? [] });
@@ -221,10 +232,14 @@ export function RoadIntelligenceApp() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ country: "FR", limit: "2000" });
-    fetch(`/api/v1/fr/administrative-areas?${params}`, { cache: "no-store", signal: controller.signal })
-      .then(async (response) => { if (!response.ok) throw new Error("France administrative areas unavailable"); return response.json(); })
-      .then((payload) => { if (!controller.signal.aborted) { setFrenchAreas(payload); setFrenchLayerStatus(payload.features?.length ? "ready" : "empty"); } })
+    const levels = ["REGION", "DEPARTMENT"];
+    Promise.all(levels.map(async (level) => {
+      const params = new URLSearchParams({ country: "FR", level, limit: level === "REGION" ? "50" : "150" });
+      const response = await fetch(`/api/v1/fr/administrative-areas?${params}`, { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error("France " + level + " boundaries unavailable");
+      return response.json() as Promise<{ type: "FeatureCollection"; features?: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> }>;
+    }))
+      .then((collections) => { if (!controller.signal.aborted) { const features = collections.flatMap((collection) => collection.features ?? []); setFrenchAreas({ type: "FeatureCollection", features }); setFrenchLayerStatus(features.length ? "ready" : "empty"); } })
       .catch(() => { if (!controller.signal.aborted) setFrenchLayerStatus("unavailable"); });
     return () => controller.abort();
   }, []);
@@ -254,7 +269,7 @@ export function RoadIntelligenceApp() {
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      if (lastBboxRef.current) void handleViewportChange(lastBboxRef.current);
+      if (lastBboxRef.current) void handleViewportChange(lastBboxRef.current, lastZoomRef.current);
     }, 60_000);
     return () => {
       window.clearInterval(interval);
@@ -379,7 +394,7 @@ export function RoadIntelligenceApp() {
                 <div className="map-title"><MapIcon size={17}/><div><strong>Global road intelligence map</strong><small>{filteredEvents.length.toLocaleString()} events in current view · select a marker for details</small></div><span className="map-status">{dataMode === "database" ? "LIVE DATA" : dataMode === "empty" ? "NO MATCH" : dataMode === "unavailable" ? "OFFLINE" : "LOADING"}</span></div>
                 <div className="map-legend map-quick-filters"><button type="button" className={`map-filter-chip ${showEvents ? "active" : ""}`} aria-pressed={showEvents} onClick={() => setShowEvents(!showEvents)}>Events</button><button type="button" className={`map-filter-chip ${showCameras ? "active" : ""}`} aria-pressed={showCameras} onClick={() => setShowCameras(!showCameras)}>Cameras</button><button type="button" className={`map-filter-chip ${showRoads ? "active" : ""}`} aria-pressed={showRoads} onClick={() => setShowRoads(!showRoads)}>Road network</button><button type="button" className={`map-filter-chip ${showFrenchAreas ? "active" : ""}`} aria-pressed={showFrenchAreas} onClick={() => setShowFrenchAreas(!showFrenchAreas)}>France boundaries</button><button type="button" className={`map-filter-chip ${showTerritorialIndicators ? "active" : ""}`} aria-pressed={showTerritorialIndicators} onClick={() => setShowTerritorialIndicators(!showTerritorialIndicators)}>Spain indicators</button><button type="button" className={`map-filter-chip ${showTerritorialValues ? "active" : ""}`} aria-pressed={showTerritorialValues} onClick={() => setShowTerritorialValues(!showTerritorialValues)}>CCAA percentages</button></div><div className="map-legend" aria-label="Visible layers"><span><i className="legend-dot accident"/>Incident</span><span><i className="legend-dot works"/>Roadworks</span><span><i className="legend-dot weather"/>Weather</span><span><i className="legend-dot camera"/>Camera</span></div>
               </div>
-              <div className="map-content"><RoadMap events={displayedEvents} territorialIndicators={territorialIndicators} showTerritorialIndicators={showTerritorialIndicators} showTerritorialValues={showTerritorialValues} frenchAreas={frenchAreas} showFrenchAreas={showFrenchAreas} frenchRoadSections={frenchRoadSections} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={17}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description || "No description supplied by source."}</p><div className="detail-row"><span>Source</span><strong>{selectedEvent.sourceName ?? sourceRegistry.find(s=>s.id===selectedEvent.sourceId)?.name ?? selectedEvent.sourceId}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-row"><span>Observed</span><strong>{selectedEvent.observedAt ? new Date(selectedEvent.observedAt).toLocaleString() : "Unknown"}</strong></div><div className="detail-demo">Source provenance · captured {selectedEvent.fetchedAt ? new Date(selectedEvent.fetchedAt).toLocaleString() : "unknown"} · parser {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={17}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized onLoad={() => void refreshCameras()} onError={() => void refreshCameras()} style={{width:"100%",height:150,objectFit:"cover",borderRadius:7,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Image status</span><strong>{selectedCamera.imageStatus ?? "UNKNOWN"}</strong></div><div className="detail-demo">{selectedCamera.imageError ?? "Image requested on selection and cached for 60 seconds."}</div></div>}
+              <div className="map-content"><RoadMap events={displayedEvents} territorialIndicators={territorialIndicators} showTerritorialIndicators={showTerritorialIndicators} showTerritorialValues={showTerritorialValues} frenchAreas={frenchAreas} showFrenchAreas={showFrenchAreas} frenchAreas={{ type: "FeatureCollection", features: [...frenchAreas.features, ...frenchCommunes.features] }} frenchRoadSections={frenchRoadSections} roadSegments={roadSegments} onViewportChange={handleViewportChange} cameras={cameras} selectedCameraId={selectedCameraId} onSelectCamera={(id) => {setSelectedCameraId(id); setSelected(null);}} showCameras={showCameras} selectedId={selected} onSelect={(id) => {setSelected(id); setSelectedCameraId(null);}} showHeatmap={showHeatmap} showRoads={showRoads}/>{selectedEvent && <div className="event-detail"><button aria-label="Close event details" className="detail-close" onClick={()=>setSelected(null)}><X size={17}/></button><div className={`event-category ${selectedEvent.category.toLowerCase()}`}>{categoryLabels[selectedEvent.category] ?? selectedEvent.category}</div><h3>{selectedEvent.title}</h3><p>{selectedEvent.description || "No description supplied by source."}</p><div className="detail-row"><span>Source</span><strong>{selectedEvent.sourceName ?? sourceRegistry.find(s=>s.id===selectedEvent.sourceId)?.name ?? selectedEvent.sourceId}</strong></div><div className="detail-row"><span>Road</span><strong>{selectedEvent.roadName ?? "Not specified"}</strong></div><div className="detail-row"><span>Status</span><strong>{selectedEvent.status}</strong></div><div className="detail-row"><span>Observed</span><strong>{selectedEvent.observedAt ? new Date(selectedEvent.observedAt).toLocaleString() : "Unknown"}</strong></div><div className="detail-demo">Source provenance · captured {selectedEvent.fetchedAt ? new Date(selectedEvent.fetchedAt).toLocaleString() : "unknown"} · parser {selectedEvent.parserVersion ?? "unknown"}</div></div>}{selectedCamera && <div className="event-detail camera-detail"><button aria-label="Close camera details" className="detail-close" onClick={() => setSelectedCameraId(null)}><X size={17}/></button><div className="event-category">DGT TRAFFIC CAMERA</div><h3>{selectedCamera.roadName ?? `Camera ${selectedCamera.externalId}`}</h3><Image src={selectedCamera.imageUrl} alt={`Current image from DGT camera ${selectedCamera.externalId}`} width={640} height={360} unoptimized onLoad={() => void refreshCameras()} onError={() => void refreshCameras()} style={{width:"100%",height:150,objectFit:"cover",borderRadius:7,background:"#101d2a",margin:"8px 0"}}/><div className="detail-row"><span>Camera ID</span><strong>{selectedCamera.externalId}</strong></div><div className="detail-row"><span>Road / PK</span><strong>{selectedCamera.roadName ?? "—"} · {selectedCamera.kilometerPoint ?? "—"}</strong></div><div className="detail-row"><span>Direction</span><strong>{selectedCamera.direction ?? "Not specified"}</strong></div><div className="detail-row"><span>Province</span><strong>{selectedCamera.provinceCode ?? "Not specified"}</strong></div><div className="detail-row"><span>Image status</span><strong>{selectedCamera.imageStatus ?? "UNKNOWN"}</strong></div><div className="detail-demo">{selectedCamera.imageError ?? "Image requested on selection and cached for 60 seconds."}</div></div>}
               <div className="map-footer"><span><LocateFixed size={14}/> Map extent updates event and French road-section queries</span><span>{filteredEvents.length.toLocaleString()} visible · {roadSegments.features.length.toLocaleString()} road segments · {cameras.length.toLocaleString()} cameras{eventsTruncated ? " · results capped" : ""}</span></div>
             </div>
             </div>
