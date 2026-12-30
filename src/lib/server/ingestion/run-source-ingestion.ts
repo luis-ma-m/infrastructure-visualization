@@ -148,11 +148,24 @@ export async function runSourceIngestion(connector: DataSourceConnector, idempot
           ["dgt-ettraffic", "dgt-cameras", "dgt-srti"].includes(connector.sourceId)
         ]
       );
-      await persistClient.query(
-        `UPDATE data_sources SET integration_status = 'ACTIVE', last_success_at = now(),
-          last_error_at = NULL, last_error_message = NULL, updated_at = now() WHERE id = $1`,
-        [connector.sourceId]
-      );
+      // A successful HTTP capture is not a successful integration. Sources that
+      // require parsing/normalization remain PROCESSING until the worker commits
+      // their canonical records. Only raw-only sources may become ACTIVE here.
+      const normalizationRequired = ["dgt-ettraffic", "dgt-cameras", "dgt-srti"].includes(connector.sourceId);
+      if (normalizationRequired) {
+        await persistClient.query(
+          `UPDATE data_sources SET integration_status = 'PROCESSING',
+            last_success_at = now(), last_error_at = NULL, last_error_message = NULL, updated_at = now()
+           WHERE id = $1`,
+          [connector.sourceId]
+        );
+      } else {
+        await persistClient.query(
+          `UPDATE data_sources SET integration_status = 'ACTIVE', last_success_at = now(),
+            last_error_at = NULL, last_error_message = NULL, updated_at = now() WHERE id = $1`,
+          [connector.sourceId]
+        );
+      }
       const completed = await persistClient.query(
         `UPDATE source_capture_requests
          SET status = 'SUCCEEDED', raw_record_id = $3, response = $4::jsonb,
