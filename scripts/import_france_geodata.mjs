@@ -23,8 +23,9 @@ function parsePgConnection(url) {
   const esc = (v) => String(v ?? "").replaceAll("\\", "\\\\").replaceAll("'", "\\'");
   return "PG:" + ["host=" + esc(u.hostname), "port=" + esc(u.port || "5432"), "dbname=" + esc(decodeURIComponent(u.pathname.slice(1))), "user=" + esc(decodeURIComponent(u.username)), "password=" + esc(decodeURIComponent(u.password)), "sslmode=" + (process.env.DATABASE_SSL === "true" ? "require" : (u.searchParams.get("sslmode") || "prefer"))].join(" ");
 }
-async function request(url, timeout = 120000) {
+async function request(url, timeout = 120000, attempt = 0) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: { "user-agent": "RoadIntelligence-FranceGeodataImporter/1.0", accept: "application/json,application/geo+json,*/*" } });
+  if (response.status >= 500 && attempt < 2) { await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1))); return request(url, timeout, attempt + 1); }
   if (!response.ok) throw new Error("HTTP " + response.status + " for " + url);
   return response;
 }
@@ -71,7 +72,7 @@ async function importAdminLevel(level, endpoint) {
   const pageSize = level === "COMMUNE" ? 500 : PAGE_SIZE;
   const run = await pool.query("INSERT INTO ingestion_runs(source_id,status,metadata) VALUES('fr-admin-boundaries','RUNNING',$1::jsonb) RETURNING id", [JSON.stringify({ endpoint, level, sourceVersion: "IGN API Carto live", queryStrategy: "one valid Polygon per French territory bounding box" })]);
   const runId = run.rows[0].id;
-  let fetched = 0, inserted = 0, rejected = 0;
+  let fetched = 0, inserted = 0, rejected = 0, duplicates = 0;
   const seen = new Set();
   try {
     for (const [territoryIndex, [west, south, east, north]] of FRANCE_QUERY_BOUNDS.entries()) {
@@ -87,13 +88,14 @@ async function importAdminLevel(level, endpoint) {
         if (!Array.isArray(payload.features)) throw new Error("IGN response is not a GeoJSON FeatureCollection for " + level + " territory " + territoryIndex);
         const capture = await saveRawCapture("fr-admin-boundaries", bytes, response.headers.get("content-type") ?? "application/geo+json", { endpoint, level, territoryIndex, territoryBounds: [west,south,east,north], pageStart: start, pageSize, rawRecordPurpose: "immutable paged boundary source payload" });
         const client = await pool.connect();
-        let pageInserted = 0;
+        let pageInserted = 0, pageRejected = 0, pageDuplicates = 0;
         try {
           await client.query("BEGIN");
           for (const feature of payload.features) {
             fetched++;
             const item = mapAdminFeature(feature, level);
-            if (!item || seen.has(item.code)) { rejected++; continue; }
+            if (!item) { rejected++; pageRejected++; continue; }
+            if (seen.has(item.code)) { duplicates++; pageDuplicates++; continue; }
             seen.add(item.code);
             const result = await client.query("INSERT INTO administrative_areas(code,name,level,parent_code,geometry,source_name,source_version,source_license,country_code,national_code) VALUES($1,$2,$3,$4,ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($5),4326)),3)),'IGN API Carto','IGN API Carto live','IGN API Carto','FR',$6) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name,level=EXCLUDED.level,parent_code=EXCLUDED.parent_code,geometry=EXCLUDED.geometry,source_name=EXCLUDED.source_name,source_version=EXCLUDED.source_version,source_license=EXCLUDED.source_license,country_code='FR',national_code=EXCLUDED.national_code,updated_at=now() RETURNING (xmax=0) AS inserted", [item.code,item.name,item.level,item.parentCode,item.geometry,item.nationalCode]);
             if (result.rows[0].inserted) pageInserted++;
@@ -103,7 +105,7 @@ async function importAdminLevel(level, endpoint) {
         finally { client.release(); }
         inserted += pageInserted;
         await markRawProcessed(capture.rawRecordId, "ign-admin-boundaries-v1");
-        await finishRun(capture.runId, "SUCCEEDED", { fetched: payload.features.length, inserted: pageInserted }, { level, territoryIndex, pageStart: start, rawRecordId: capture.rawRecordId });
+        await finishRun(capture.runId, pageRejected ? "PARTIAL" : "SUCCEEDED", { fetched: payload.features.length, inserted: pageInserted }, { level, territoryIndex, pageStart: start, rawRecordId: capture.rawRecordId, rejected: pageRejected, duplicates: pageDuplicates });
         if (payload.features.length < pageSize) break;
         start += payload.features.length;
         if (start > 100000) throw new Error("IGN pagination exceeded safety bound for " + level + " territory " + territoryIndex);
@@ -114,8 +116,8 @@ async function importAdminLevel(level, endpoint) {
     if (seen.size < minimum) throw new Error("France " + level + " import incomplete: " + seen.size + " unique features; expected at least " + minimum);
     const nationalCodes = Array.from(seen, (code) => code.slice(("FR:" + level + ":").length));
     const stale = await pool.query("DELETE FROM administrative_areas WHERE country_code=$1 AND level=$2 AND source_name=$3 AND NOT (national_code=ANY($4::text[]))", ["FR", level, "IGN API Carto", nationalCodes]);
-    await finishRun(runId, rejected ? "PARTIAL" : "SUCCEEDED", { fetched, inserted, updated: Math.max(0, seen.size - inserted) }, { level, uniqueFeatures: seen.size, rejected, staleFeaturesRemoved: stale.rowCount, territoryCount: FRANCE_QUERY_BOUNDS.length });
-    return { level, fetched, inserted, rejected, staleFeaturesRemoved: stale.rowCount, uniqueFeatures: seen.size, territoryCount: FRANCE_QUERY_BOUNDS.length };
+    await finishRun(runId, rejected ? "PARTIAL" : "SUCCEEDED", { fetched, inserted, updated: Math.max(0, seen.size - inserted) }, { level, uniqueFeatures: seen.size, rejected, duplicates, staleFeaturesRemoved: stale.rowCount, territoryCount: FRANCE_QUERY_BOUNDS.length });
+    return { level, fetched, inserted, rejected, duplicates, staleFeaturesRemoved: stale.rowCount, uniqueFeatures: seen.size, territoryCount: FRANCE_QUERY_BOUNDS.length };
   } catch (error) { await finishRun(runId, "FAILED", { fetched, inserted }, { level, error: String(error) }); await activateSource("fr-admin-boundaries", "DEGRADED", String(error)); throw error; }
 }
 async function importAdministrativeAreas() {
