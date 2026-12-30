@@ -19,7 +19,7 @@ This file tracks what is implemented in PR #29 and what remains deliberately blo
 
 - Migration `0017_france_road_reference_markers.sql` stores RRN PR markers with original Lambert-93 X/Y and explicit PostGIS EPSG:2154 to EPSG:4326 geometry.
 - `scripts/import_france_geodata.mjs` imports IGN regions/departments/communes, DGITM RRN 2026 metropolitan links, RRN 2026 PR markers and the public metropolitan OSM road extract. Original source payloads are captured immutably with hashes, vintages, licences and original CRS WKT; imports use idempotent upserts and write coverage/ingestion metadata.
-- `GET /api/v1/{country}/road-reference-markers` exposes bounded, bbox-filtered GeoJSON PR markers with original Lambert-93 X/Y and transformed WGS84 geometry. The map loads region/department boundaries initially and requests commune polygons only for the current viewport at zoom 9+.
+- `GET /api/v1/{country}/road-reference-markers` exposes bounded, bbox-filtered GeoJSON PR markers with original Lambert-93 X/Y and transformed WGS84 geometry. The global map includes All countries / Spain / France selection and recentres on the selected country. French region, department and commune boundaries are displayed at progressively closer zooms; clicking a region/department/commune zooms into it, and commune polygons are requested only for the current viewport at zoom 9+.
 - `.github/workflows/france-geodata-import.yml` provides an operator-triggered import workflow. It does not run on push and does not activate live event feeds.
 
 ## Not yet implemented / not to be marked complete
