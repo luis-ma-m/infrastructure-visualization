@@ -1,5 +1,18 @@
 # Query API
 
+## Country-scoped geographic resources
+
+Geographic resources introduced for multi-country coverage use an ISO 3166-1 alpha-2 country path segment:
+
+- `GET /api/v1/{country}/sources`
+- `GET /api/v1/{country}/administrative-areas`
+- `GET /api/v1/{country}/road-section-conditions`
+- `GET /api/v1/{country}/historical-crashes`
+
+For example, use `/api/v1/fr/administrative-areas` for France and `/api/v1/es/administrative-areas` for Spain. The country segment is authoritative; a conflicting `?country=` query parameter returns HTTP 400. Responses include top-level `country` and `countryCode` fields.
+
+The original unscoped endpoints remain available for backwards compatibility. New country-aware clients should use the scoped paths. This contract does not automatically add country scoping to unrelated endpoints such as events, cameras, analytics or road segments; those retain their documented query parameters and existing paths.
+
 All endpoints are read-only and use persisted PostgreSQL/PostGIS data. They return HTTP 503 when the database or initial migration is unavailable. An empty successful response means that no matching records are stored; it does not mean the road network has no problems.
 
 ## Road events
