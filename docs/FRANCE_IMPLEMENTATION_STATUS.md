@@ -2,7 +2,7 @@
 
 This file tracks what is implemented in PR #29 and what remains deliberately blocked pending real-source validation. The migration and read APIs are infrastructure, not proof that external datasets have been imported.
 
-## Implemented in this PR
+## Implemented in PR #29 (schema/API foundation)
 
 - Migration `0016_france_geographic_expansion.sql`:
   - adds FR administrative levels and national codes without removing Spanish levels;
@@ -15,19 +15,24 @@ This file tracks what is implemented in PR #29 and what remains deliberately blo
 - Existing unscoped routes remain available for backwards compatibility; new integrations should use the country-scoped routes.
 - Administrative areas support level/parent/bbox filters; road-section conditions and historical crashes support year/bbox filters and bounded GeoJSON output. Crash records retain location precision and do not receive invented coordinates.
 
+## Implemented by the geodata import pipeline
+
+- Migration `0017_france_road_reference_markers.sql` stores RRN PR markers with original Lambert-93 X/Y and explicit PostGIS EPSG:2154 to EPSG:4326 geometry.
+- `scripts/import_france_geodata.mjs` imports IGN regions/departments/communes, DGITM RRN 2026 metropolitan links, RRN 2026 PR markers and the public metropolitan OSM road extract. Original source payloads are captured immutably with hashes, vintages, licences and provenance; imports use idempotent upserts and write coverage/ingestion metadata.
+- `.github/workflows/france-geodata-import.yml` provides an operator-triggered import workflow. It does not run on push and does not activate live event feeds.
+
 ## Not yet implemented / not to be marked complete
 
-- Boundary downloader/importer for IGN API Carto and its actual field/code mappings.
-- RRN / PR / abscissa import and verified EPSG:2154 transformation.
-- OSM and BD TOPO download, licence-aware ingestion, and de-duplication against RRN.
+- BD TOPO selective import and field-level comparison/deduplication against RRN/OSM.
+- Automated refresh/diff imports for annual RRN and daily OSM vintages; current workflow performs a controlled full import.
 - Bison Futé XML directory discovery, file capture, DATEX II parsing, event lifecycle and geometry validation.
 - QTV-DIR bundle capture (XML + reference CSV + publication date), units and sensor matching.
 - DiaLog DATEX II parser, restriction lifecycle and legal-order provenance.
 - BAAC multi-file annual joins, schema version handling and location precision classification.
 - TMJA and IQRN file importers, line geometry transformation and source-vintage metadata.
-- Map UI controls/visual layers for French boundaries, traffic, historical crashes, TMJA and pavement sections.
+- Dedicated map layers and UI for QTV-DIR observations, DiaLog restrictions, BAAC historical crashes, TMJA and IQRN pavement sections.
 - Connector registration in ingestion API, worker capture/normalization routing, integration tests and CI verification.
 
 ## Release gate
 
-Do not enable schedules or set any France source to ACTIVE until a connector and parser have passed contract tests against a captured live payload. Do not claim France data coverage from seeded registry rows alone.
+Do not enable live event/traffic schedules until each connector and parser has passed contract tests against a captured live payload. Geometry sources may become ACTIVE only after importer completeness and CRS checks. Never infer nationwide event/traffic coverage from road-network geometry.
