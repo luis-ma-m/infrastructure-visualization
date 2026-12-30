@@ -74,3 +74,17 @@ test("camera parser rejects duplicate external identifiers", async () => {
   assert.equal(result.rejected[0]?.code, "DUPLICATE_CAMERA_ID");
 });
 
+
+test("DATEX II DevicePublication parser extracts camera location and DGT image", async () => {
+  const xml = '<d:DevicePublication xmlns:d="urn:datex"><d:device id="62"><d:typeOfDevice>camera</d:typeOfDevice><d:pointCoordinates><d:latitude>42.304092</d:latitude><d:longitude>-0.4282263</d:longitude></d:pointCoordinates><d:roadName>A-23</d:roadName><d:kilometerPoint>379.9</d:kilometerPoint><d:province>HUESCA</d:province><d:deviceUrl>https://etraffic.dgt.es/camarasEtraffic/168408.jpg</d:deviceUrl></d:device><d:device id="70"><d:typeOfDevice>trafficSignal</d:typeOfDevice></d:device></d:DevicePublication>';
+  const result = await parser.parse({rawRecordId:"datex",sourceId:"dgt-cameras",payload:Buffer.from(xml),contentType:"application/xml",fetchedAt:new Date(),sourceUpdatedAt:null});
+  assert.equal(result.sourceItemCount,1);
+  assert.equal(result.records.length,1);
+  assert.equal(result.records[0].externalId,"62");
+  assert.equal(result.records[0].latitude,42.304092);
+  assert.equal(result.records[0].longitude,-0.4282263);
+  assert.equal(result.records[0].imageExternalId,"168408");
+});
+test("DATEX II parser rejects DTD and external entity declarations", async () => {
+  await assert.rejects(() => parser.parse({rawRecordId:"xxe",sourceId:"dgt-cameras",payload:Buffer.from('<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><x/>'),contentType:"application/xml",fetchedAt:new Date(),sourceUpdatedAt:null}), /DTD or entity/);
+});

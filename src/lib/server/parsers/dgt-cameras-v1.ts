@@ -29,15 +29,37 @@ function numberValue(value: unknown): number | null {
 
 export class DgtCameraCatalogParserV1 implements RawRecordParser<DgtCamera> {
   readonly sourceId = "dgt-cameras";
-  readonly parserVersion = "dgt-camera-catalog-v1";
+  readonly parserVersion = "dgt-camera-datex2-v2";
 
   supports(contentType: string): boolean {
-    return /application\/json|text\/json/i.test(contentType);
+    return /application\/json|text\/json|application\/xml|text\/xml/i.test(contentType);
   }
 
   async parse(input: RawRecordForParsing): Promise<ParseResult<DgtCamera>> {
+    const body = input.payload.toString("utf8");
     let document: unknown;
-    try { document = JSON.parse(input.payload.toString("utf8")); } catch { throw new Error("DGT camera catalogue is not valid JSON"); }
+    if (/xml/i.test(input.contentType) || /^\s*</.test(body)) {
+      if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw new Error("DGT camera XML must not contain DTD or entity declarations");
+      const decode = (value: string) => value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+      const readTag = (block: string, name: string) => {
+        const expression = new RegExp("<(?:[\\w.-]+:)?" + name + "\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?" + name + "\\s*>", "i");
+        const match = block.match(expression);
+        return match ? decode(match[1].replace(/<[^>]+>/g, "").trim()) : null;
+      };
+      const deviceBlocks = body.match(/<(?:[\w.-]+:)?device\b[^>]*>[\s\S]*?<\/(?:[\w.-]+:)?device\s*>/gi) || [];
+      const cameras = deviceBlocks.filter(block => (readTag(block, "typeOfDevice") || "").toLowerCase() === "camera").map(block => {
+        const pointMatch = block.match(/<(?:[\w.-]+:)?pointCoordinates\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?pointCoordinates\s*>/i);
+        const point = pointMatch ? pointMatch[1] : block;
+        const idMatch = block.match(/\bid="([^"]+)"/i);
+        return { id: idMatch ? idMatch[1] : null, latitud: readTag(point, "latitude"), longitud: readTag(point, "longitude"),
+          carretera: readTag(block, "roadName"), pk: readTag(block, "kilometerPoint"), provincia: readTag(block, "province"),
+          sentido: readTag(block, "tpegDirectionRoad"), fecha: readTag(block, "lastUpdateOfDeviceInformation"), imagen: readTag(block, "deviceUrl") };
+      });
+      if (!cameras.length) throw new Error("DGT DATEX II document contains zero camera devices");
+      document = { camaras: cameras };
+    } else {
+      try { document = JSON.parse(body); } catch { throw new Error("DGT camera catalogue is not valid JSON"); }
+    }
     if (!document || typeof document !== "object" || !Array.isArray((document as { camaras?: unknown }).camaras)) {
       throw new Error("DGT camera catalogue does not contain a camaras array");
     }

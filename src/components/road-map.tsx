@@ -106,6 +106,10 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
           type: "geojson",
           data: { type: "FeatureCollection", features: [] }
         });
+        map.addLayer({ id: "road-event-lines", type: "line", source: "road-events",
+          filter: ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+          paint: { "line-color": "#e8ac55", "line-width": 4, "line-opacity": 0.9 }
+        });
         map.addLayer({
           id: "road-event-halo",
           type: "circle",
@@ -208,10 +212,10 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       }
       source.setData({
         type: "FeatureCollection",
-        features: events.filter((event) => Number.isFinite(event.longitude) && Number.isFinite(event.latitude)).map((event) => ({
+        features: events.filter((event) => (event.geometry?.type && event.geometry.coordinates != null) || (Number.isFinite(event.longitude) && Number.isFinite(event.latitude))).map((event) => ({
           type: "Feature" as const,
           id: event.id,
-          geometry: { type: "Point" as const, coordinates: [event.longitude as number, event.latitude as number] },
+          geometry: event.geometry?.type && event.geometry.coordinates != null ? event.geometry as GeoJSON.Geometry : { type: "Point" as const, coordinates: [event.longitude as number, event.latitude as number] },
           properties: { id: event.id, category: event.category, selected: event.id === selectedId }
         }))
       });

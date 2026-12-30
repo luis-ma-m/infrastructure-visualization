@@ -36,8 +36,10 @@ export async function normalizeDgtSrtiCapture(row:SrtiRawRecordRow){
   }
   const metadata=JSON.stringify({parserVersion:parser.parserVersion,accepted:parsed.records.length,rejected:parsed.rejected,warnings:parsed.warnings,historySnapshotsInserted:historyInserted});
   await client.query("UPDATE raw_records SET processing_status='PROCESSED',processing_error=NULL,parser_version=$2 WHERE id=$1",[row.id,parser.parserVersion]);
-  if(row.ingestion_run_id)await client.query("UPDATE ingestion_runs SET status=$2,finished_at=now(),records_fetched=$3,records_inserted=$4,records_updated=$5,metadata=metadata||$6::jsonb WHERE id=$1",[row.ingestion_run_id,parsed.rejected.length?"PARTIAL":"SUCCEEDED",parsed.sourceItemCount,inserted,updated,metadata]);
-  await client.query("UPDATE data_sources SET integration_status='ACTIVE',last_success_at=now(),last_error_message=NULL,updated_at=now() WHERE id='dgt-srti'");await client.query("COMMIT");
+  const partial=parsed.rejected.length>0;
+  if(row.ingestion_run_id)await client.query("UPDATE ingestion_runs SET status=$2,finished_at=now(),records_fetched=$3,records_inserted=$4,records_updated=$5,metadata=metadata||$6::jsonb WHERE id=$1",[row.ingestion_run_id,partial?"PARTIAL":"SUCCEEDED",parsed.sourceItemCount,inserted,updated,metadata]);
+  const sourceError=partial?`DGT SRTI normalization rejected ${parsed.rejected.length} of ${parsed.sourceItemCount} source items`:null;
+  await client.query("UPDATE data_sources SET integration_status=$1,last_success_at=now(),last_error_at=CASE WHEN $2 THEN now() ELSE NULL END,last_error_message=$3,updated_at=now() WHERE id='dgt-srti'",[partial?"DEGRADED":"ACTIVE",partial,sourceError]);await client.query("COMMIT");
  }catch(error){await client.query("ROLLBACK").catch(()=>undefined);console.error("DGT SRTI normalization persistence failed",{rawRecordId:row.id,errorName:error instanceof Error?error.name:"UnknownError"});throw error;}
  finally{client.release();}
  return{rawRecordId:row.id,sourceId:"dgt-srti",parserVersion:parser.parserVersion,sourceItems:parsed.sourceItemCount,accepted:parsed.records.length,rejected:parsed.rejected.length,warnings:parsed.warnings.length,eventsInserted:inserted,eventsUpdated:updated,historySnapshotsInserted:historyInserted,eventsWithoutGeometry:parsed.records.filter(e=>!e.geometryWkt).length,diagnostics:{rejected:parsed.rejected,warnings:parsed.warnings}};

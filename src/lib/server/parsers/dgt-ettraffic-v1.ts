@@ -101,7 +101,17 @@ function classify(cause: unknown, subcause: unknown): DgtEtrafficEvent["category
 }
 
 function asString(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value : null;
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+function mapStatus(value: unknown): DgtEtrafficEvent["status"] {
+  const status = normalizeLabel(value);
+  if (["active", "activa", "activo", "en curso", "abierta", "abierto"].includes(status)) return "ACTIVE";
+  if (["cleared", "resuelta", "resuelto", "finalizada", "finalizado", "cerrada", "cerrado", "inactiva", "inactivo"].includes(status)) return "CLEARED";
+  if (["planned", "prevista", "previsto", "programada", "programado"].includes(status)) return "PLANNED";
+  return "UNKNOWN";
 }
 
 const STRING_FIELDS = [
@@ -112,7 +122,7 @@ const STRING_FIELDS = [
 
 export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
   readonly sourceId = "dgt-ettraffic";
-  readonly parserVersion = "dgt-ettraffic-json-v3";
+  readonly parserVersion = "dgt-ettraffic-json-v4";
 
   supports(contentType: string): boolean {
     return /text\/plain|application\/json|octet-stream/i.test(contentType);
@@ -170,7 +180,7 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       const subcause = asString(row.subcausa);
       const subtype = asString(row.subtipoVialidad);
       const rawStatus = asString(row.estado);
-      const status = rawStatus === "active" ? "ACTIVE" : "UNKNOWN";
+      const status = mapStatus(rawStatus);
       if (rawStatus !== null && status === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_STATUS", message: "Provider status retained without canonical status mapping" });
       }

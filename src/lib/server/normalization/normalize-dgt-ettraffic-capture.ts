@@ -41,6 +41,10 @@ export async function normalizeDgtEtrafficCapture(row: EtrafficRawCaptureRow) {
         [row.ingestion_run_id, "DGT eTraffic normalization failed"]
       );
     }
+    await getPool().query(
+      "UPDATE data_sources SET integration_status = 'DEGRADED', last_error_at = now(), last_error_message = $1, updated_at = now() WHERE id = 'dgt-ettraffic'",
+      [message]
+    );
     throw error;
   }
 
@@ -186,8 +190,15 @@ export async function normalizeDgtEtrafficCapture(row: EtrafficRawCaptureRow) {
         ]
       );
     }
+    const partial = parsed.rejected.length > 0;
+    const sourceError = partial
+      ? `DGT eTraffic normalization rejected ${parsed.rejected.length} of ${parsed.sourceItemCount} source items`
+      : null;
     await client.query(
-      "UPDATE data_sources SET integration_status = 'ACTIVE', last_success_at = now(), last_error_at = NULL, last_error_message = NULL, updated_at = now() WHERE id = 'dgt-ettraffic'"
+      `UPDATE data_sources SET integration_status = $1, last_success_at = now(),
+        last_error_at = CASE WHEN $2 THEN now() ELSE NULL END,
+        last_error_message = $3, updated_at = now() WHERE id = 'dgt-ettraffic'`,
+      [partial ? "DEGRADED" : "ACTIVE", partial, sourceError]
     );
     await client.query("COMMIT");
   } catch (error) {

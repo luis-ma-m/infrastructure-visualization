@@ -12,7 +12,7 @@ const workerId = process.env.WORKER_ID || `roadintel-${process.pid}-${randomUUID
 const pollIntervalMs = Number(process.env.WORKER_POLL_INTERVAL_MS || 15000);
 const concurrency = Math.min(8, Math.max(1, Number(process.env.WORKER_CONCURRENCY || 1)));
 const leaseSeconds = 900;
-const maxBatchesPerCycle = Number(process.env.WORKER_MAX_BATCHES_PER_CYCLE || 2);
+const maxBatchesPerCycle = Number(process.env.WORKER_MAX_BATCHES_PER_CYCLE || 4);
 if (!Number.isInteger(maxBatchesPerCycle) || maxBatchesPerCycle < 1 || maxBatchesPerCycle > 20) {
   throw new Error("WORKER_MAX_BATCHES_PER_CYCLE must be an integer between 1 and 20");
 }
