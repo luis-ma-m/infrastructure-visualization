@@ -1,0 +1,41 @@
+name: France geodata import
+on:
+  workflow_dispatch:
+    inputs:
+      import_scope:
+        description: "Geodata layers to import"
+        required: true
+        type: choice
+        options:
+          - admin,rrn,markers,osm
+          - admin,rrn,markers
+          - admin
+          - rrn,markers
+        default: admin,rrn,markers,osm
+permissions:
+  contents: read
+concurrency:
+  group: france-geodata-import
+  cancel-in-progress: false
+jobs:
+  import-france:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install GDAL and unzip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin unzip
+          ogr2ogr --version
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Import verified public French geodata
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SSL: "true"
+        run: node scripts/import_france_geodata.mjs --only="${{ inputs.import_scope }}"
