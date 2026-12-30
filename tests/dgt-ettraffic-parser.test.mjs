@@ -210,7 +210,7 @@ test("DGT eTraffic parser rejects incomplete items and warns on unexpected field
       null,
       [],
       { id: 17, causa: "Accidente", fechaInicio: 20261203 },
-      { id: "invalid-geometry-type", causa: "Accidente", geometria: { type: "Point", coordinates: [-3.7, 40.4] } },
+      { id: "invalid-geometry-type", causa: "Accidente", geometria: { type: "Point", coordinates: ["invalid", 40.4] } },
       { id: "valid-minimal", causa: "Accidente" }
     ]
   }));
