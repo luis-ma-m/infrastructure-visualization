@@ -367,9 +367,10 @@ jobs:
           docker stop --time 20 road-intelligence-worker-ci
           docker logs road-intelligence-worker-ci | grep "Worker stopped cleanly"
           docker rm road-intelligence-worker-ci
-      - name: Check worker syntax when present
-        if: hashFiles('workers/ingestion-worker.mjs') != ''
-        run: node --check workers/ingestion-worker.mjs
+      - name: Check worker and France importer syntax
+        run: |
+          node --check workers/ingestion-worker.mjs
+          node --check scripts/import_france_geodata.mjs
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
