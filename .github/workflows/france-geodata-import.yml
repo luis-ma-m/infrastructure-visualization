@@ -55,8 +55,8 @@ jobs:
             if (required.rows[0].count !== 4) await pool.query(await readFile("database/migrations/0016_france_geographic_expansion.sql", "utf8"));
             required = await pool.query("SELECT count(*)::int AS count FROM data_sources WHERE id = ANY($1::text[])", [["fr-admin-boundaries","fr-rrn-network","fr-rrn-benchmarking","fr-osm-roads"]]);
             if (required.rows[0].count !== 4) throw new Error("PR29 France source registry was not created by migration 0016.");
-            const markerTable = await pool.query("SELECT to_regclass('public.road_reference_markers') IS NOT NULL AS exists");
-            if (!markerTable.rows[0].exists) await pool.query(await readFile("database/migrations/0017_france_road_reference_markers.sql", "utf8"));
+            const markerTable = await pool.query("SELECT to_regclass('public.road_reference_markers') IS NOT NULL AS marker_table_exists");
+            if (!markerTable.rows[0].marker_table_exists) await pool.query(await readFile("database/migrations/0017_france_road_reference_markers.sql", "utf8"));
             console.log("France migrations 0016 and 0017 are ready.");
           } finally { await pool.end(); }
           NODE
