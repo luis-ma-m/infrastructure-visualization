@@ -146,7 +146,7 @@ async function importShapeToPostgis(file, tableName, expectedName) {
   await walk(extracted);
   if (!shapeFiles.length) throw new Error("No shapefile found in " + file);
   const selected = shapeFiles.find((path) => path.toLowerCase().includes(expectedName.toLowerCase())) ?? shapeFiles[0];
-  const prjPath = selected.replace(/\\.shp$/i, ".prj");
+  const prjPath = selected.replace(/\.shp$/i, ".prj");
   const sourceCrsWkt = await readFile(prjPath, "utf8").catch(() => "");
   if (!sourceCrsWkt.trim()) throw new Error("Missing .prj source CRS file for " + basename(selected));
   await execFileAsync("ogr2ogr", ["-f","PostgreSQL",parsePgConnection(DATABASE_URL),selected,"-nln",tableName,"-overwrite","-lco","GEOMETRY_NAME=geom","-lco","FID=ogc_fid","-t_srs","EPSG:4326","-nlt","PROMOTE_TO_MULTI"], { maxBuffer: 20 * 1024 * 1024 });
