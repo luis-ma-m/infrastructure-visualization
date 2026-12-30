@@ -154,7 +154,7 @@ export function RoadMap({ events, countryFilter, territorialIndicators, showTerr
       minZoom: 1.5,
       maxZoom: 18,
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Road network: © OpenStreetMap contributors (ODbL 1.0) · RRN: DGITM (Licence Ouverte 2.0)" }), "bottom-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Réseau OSM : © les contributeurs d'OpenStreetMap sous licence ODbL · RRN : DGITM (Licence Ouverte 2.0)" }), "bottom-right");
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     if (typeof ResizeObserver !== "undefined" && containerRef.current) {
