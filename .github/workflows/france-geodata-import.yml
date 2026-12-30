@@ -49,10 +49,13 @@ jobs:
           import pg from "pg";
           const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true }, max: 1 });
           try {
+            const base = await pool.query("SELECT to_regclass('public.data_sources') IS NOT NULL AS data_sources, to_regclass('public.administrative_areas') IS NOT NULL AS administrative_areas, to_regclass('public.source_process_schedules') IS NOT NULL AS source_process_schedules");
+            if (!base.rows[0].data_sources || !base.rows[0].administrative_areas || !base.rows[0].source_process_schedules) throw new Error("The base schema (migrations 0001-0006) must be present before French expansion.");
+            await pool.query(await readFile("database/migrations/0016_france_geographic_expansion.sql", "utf8"));
             const required = await pool.query("SELECT count(*)::int AS count FROM data_sources WHERE id = ANY($1::text[])", [["fr-admin-boundaries","fr-rrn-network","fr-rrn-benchmarking","fr-osm-roads"]]);
-            if (required.rows[0].count !== 4) throw new Error("PR29 France source registry is missing; apply migration 0016 before importing geometry.");
+            if (required.rows[0].count !== 4) throw new Error("PR29 France source registry was not created by migration 0016.");
             await pool.query(await readFile("database/migrations/0017_france_road_reference_markers.sql", "utf8"));
-            console.log("French road-reference marker schema is ready.");
+            console.log("France migrations 0016 and 0017 are ready.");
           } finally { await pool.end(); }
           NODE
       - name: Import verified public French geodata
