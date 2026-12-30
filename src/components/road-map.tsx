@@ -11,6 +11,7 @@ type Props = {
   showTerritorialValues: boolean;
   frenchAreas: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
   showFrenchAreas: boolean;
+  frenchRoadSections: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
   roadSegments: RoadSegmentFeatureCollection;
   onViewportChange: (bbox: string) => void;
   cameras: TrafficCamera[];
@@ -28,7 +29,7 @@ const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL || (mapTilerKey
   ? `https://api.maptiler.com/maps/streets-v2/style.json?key=${mapTilerKey}`
   : "https://tiles.openfreemap.org/styles/liberty");
 
-export function RoadMap({ events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
+export function RoadMap({ events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, frenchRoadSections, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -68,6 +69,8 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("territorial-indicators", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("france-administrative-areas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("france-road-conditions", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "france-road-conditions-lines", type: "line", source: "france-road-conditions", paint: { "line-color": "#9a5c28", "line-width": 3, "line-opacity": 0.9 } });
       map.addLayer({ id: "france-administrative-areas-fill", type: "fill", source: "france-administrative-areas", paint: { "fill-color": "#4c63a8", "fill-opacity": 0.06, "fill-outline-color": "#4c63a8" } });
       map.addLayer({ id: "france-administrative-areas-outline", type: "line", source: "france-administrative-areas", paint: { "line-color": "#5268b0", "line-width": 1.15, "line-opacity": 0.75 } });
       map.addLayer({ id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7, paint: {
@@ -75,6 +78,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
         "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
       }});
       map.addLayer({ id: "territorial-indicators-outline", type: "line", source: "territorial-indicators", maxzoom: 7, paint: { "line-color": "#f8fafc", "line-width": 1.15, "line-opacity": 0.9 } });
+      map.addLayer({ id: "territorial-indicators-values", type: "symbol", source: "territorial-indicators", maxzoom: 7, layout: { "text-field": ["case", ["!=", ["get", "normalizedValue"], null], ["concat", ["to-string", ["round", ["*", ["to-number", ["get", "normalizedValue"], 0], 100]]], "%"], ""], "text-size": 11, "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"], "text-allow-overlap": false, "text-ignore-placement": false }, paint: { "text-color": "#17334b", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
       map.on("click", "territorial-indicators-fill", (event) => {
         const feature = event.features?.[0];
         const properties = feature?.properties;
@@ -205,14 +209,16 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       const roadSource = map.getSource("road-segments") as maplibregl.GeoJSONSource | undefined;
       const territorialSource = map.getSource("territorial-indicators") as maplibregl.GeoJSONSource | undefined;
       const franceAreasSource = map.getSource("france-administrative-areas") as maplibregl.GeoJSONSource | undefined;
-      if (!source || !cameraSource || !roadSource || !territorialSource || !franceAreasSource) return;
+      const franceConditionsSource = map.getSource("france-road-conditions") as maplibregl.GeoJSONSource | undefined;
+      if (!source || !cameraSource || !roadSource || !territorialSource || !franceAreasSource || !franceConditionsSource) return;
       roadSource.setData(roadSegments as never);
       territorialSource.setData(territorialIndicators as never);
       franceAreasSource.setData(frenchAreas as never);
+      franceConditionsSource.setData(frenchRoadSections as never);
       for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {
         if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");
       }
-      if (map.getLayer("territorial-indicators-fill")) map.setPaintProperty("territorial-indicators-fill", "fill-opacity", showTerritorialValues ? 0.72 : 0.08);
+      if (map.getLayer("territorial-indicators-values")) map.setLayoutProperty("territorial-indicators-values", "visibility", showTerritorialValues ? "visible" : "none");
       if (map.getLayer("france-administrative-areas-fill")) map.setLayoutProperty("france-administrative-areas-fill", "visibility", showFrenchAreas ? "visible" : "none");
       if (map.getLayer("france-administrative-areas-outline")) map.setLayoutProperty("france-administrative-areas-outline", "visibility", showFrenchAreas ? "visible" : "none");
       cameraSource.setData({
@@ -253,7 +259,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
     };
     if (map.isStyleLoaded()) update();
     else map.once("load", update);
-  }, [events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
+  }, [events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, frenchRoadSections, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
 
   return <div ref={containerRef} className="map-canvas" aria-label="Interactive road intelligence map" />;
 }
