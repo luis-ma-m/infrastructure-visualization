@@ -52,7 +52,7 @@ jobs:
               "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql",
               "0011_repair_camera_catalog_schema.sql", "0012_territorial_indicators.sql",
               "0013_static_indicator_observations.sql", "0014_activate_dgt_ettraffic_p0.sql",
-              "0015_processing_source_status.sql", "0016_france_geographic_expansion.sql"
+              "0015_processing_source_status.sql", "0016_france_geographic_expansion.sql", "0017_france_road_reference_markers.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
               throw new Error(`Expected migrations 0001–0016 in order; found: ${migrationFiles.join(", ")}`);
@@ -77,6 +77,7 @@ jobs:
                 to_regclass('public.static_indicator_observations') IS NOT NULL AS has_static_indicator_observations,
                 to_regclass('public.territorial_indicators') IS NOT NULL AS has_territorial_indicators,
                 to_regclass('public.administrative_areas') IS NOT NULL AS has_administrative_areas,
+                to_regclass('public.road_reference_markers') IS NOT NULL AS has_road_reference_markers,
                 to_regclass('public.raw_records_source_id_id_uidx') IS NOT NULL AS has_source_capture_key,
                 EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'road_events_source_raw_same_source_fkey') AS has_source_consistency_fk,
                 (SELECT selected_for_new_incidents FROM data_sources WHERE id = 'dgt-ettraffic') AS etraffic_selected,
@@ -104,6 +105,7 @@ jobs:
               has_static_indicator_observations: checks.has_static_indicator_observations === true,
               has_territorial_indicators: checks.has_territorial_indicators === true,
               has_administrative_areas: checks.has_administrative_areas === true,
+              has_road_reference_markers: checks.has_road_reference_markers === true,
               has_source_capture_key: checks.has_source_capture_key === true,
               has_source_consistency_fk: checks.has_source_consistency_fk === true,
               etraffic_selected: checks.etraffic_selected === true,
@@ -365,9 +367,10 @@ jobs:
           docker stop --time 20 road-intelligence-worker-ci
           docker logs road-intelligence-worker-ci | grep "Worker stopped cleanly"
           docker rm road-intelligence-worker-ci
-      - name: Check worker syntax when present
-        if: hashFiles('workers/ingestion-worker.mjs') != ''
-        run: node --check workers/ingestion-worker.mjs
+      - name: Check worker and France importer syntax
+        run: |
+          node --check workers/ingestion-worker.mjs
+          node --check scripts/import_france_geodata.mjs
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build

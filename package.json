@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "worker:start": "node workers/ingestion-worker.mjs",
-    "data:import:spain": "node scripts/import_static_datasets.mjs"
+    "data:import:spain": "node scripts/import_static_datasets.mjs",
+    "data:import:france": "node scripts/import_france_geodata.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

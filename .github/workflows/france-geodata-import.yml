@@ -1,0 +1,63 @@
+name: France geodata import
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "15 5 * * *"
+  workflow_dispatch:
+    inputs:
+      import_scope:
+        description: "Geodata layers to import"
+        required: true
+        type: choice
+        options:
+          - admin,rrn,markers,osm
+          - admin,rrn,markers
+          - admin
+          - rrn,markers
+        default: admin,rrn,markers,osm
+permissions:
+  contents: read
+concurrency:
+  group: france-geodata-import
+  cancel-in-progress: false
+jobs:
+  import-france:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || contains(github.event.head_commit.message, '[import-france-geodata]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install GDAL and unzip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin unzip
+          ogr2ogr --version
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Apply French geometry schema migration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SSL: "true"
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          import pg from "pg";
+          const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true }, max: 1 });
+          try {
+            const required = await pool.query("SELECT count(*)::int AS count FROM data_sources WHERE id = ANY($1::text[])", [["fr-admin-boundaries","fr-rrn-network","fr-rrn-benchmarking","fr-osm-roads"]]);
+            if (required.rows[0].count !== 4) throw new Error("PR29 France source registry is missing; apply migration 0016 before importing geometry.");
+            await pool.query(await readFile("database/migrations/0017_france_road_reference_markers.sql", "utf8"));
+            console.log("French road-reference marker schema is ready.");
+          } finally { await pool.end(); }
+          NODE
+      - name: Import verified public French geodata
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SSL: "true"
+          FRANCE_IMPORT_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.import_scope || (github.event_name == 'schedule' && 'osm' || 'admin,rrn,markers,osm') }}
+        run: node scripts/import_france_geodata.mjs --only="$FRANCE_IMPORT_SCOPE"
