@@ -4,7 +4,7 @@ This file tracks what is implemented in PR #29 and what remains deliberately blo
 
 ## Implemented in this PR
 
-- Migration `0015_france_geographic_expansion.sql`:
+- Migration `0016_france_geographic_expansion.sql`:
   - adds FR administrative levels and national codes without removing Spanish levels;
   - creates dedicated road-section condition and historical crash tables;
   - creates source coverage metadata;
