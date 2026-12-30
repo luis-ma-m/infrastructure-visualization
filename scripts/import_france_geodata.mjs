@@ -10,7 +10,9 @@ const execFileAsync = promisify(execFile);
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
 const pool = new pg.Pool({ connectionString: DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined, max: 3, connectionTimeoutMillis: 15000 });
-const PAGE_SIZE = 500;
+const PAGE_SIZE = 1000;
+const FRANCE_QUERY_BOUNDS = [[-6,41,10,52],[-62,15,-60,17],[-61.5,14,-60.5,15.2],[-55,2,-51,6],[55,-22,56,-20],[44.5,-13.5,45.7,-12]];
+const FRANCE_GEOMETRY = { type: "MultiPolygon", coordinates: FRANCE_QUERY_BOUNDS.map(([west,south,east,north]) => [[[west,south],[east,south],[east,north],[west,north],[west,south]]]) };
 const DATA_GOUV = "https://www.data.gouv.fr/api/1/datasets";
 const RRN_RESOURCE_ID = "f0746f2a-fd67-450d-a557-ad66171a0389";
 const MARKERS_RESOURCE_ID = "850d8a70-4607-4247-91ad-b24e6f315c8a";
@@ -56,10 +58,12 @@ function prop(p, keys) {
 }
 function mapAdminFeature(feature, level) {
   const p = feature.properties ?? {};
-  const nationalCode = prop(p, ["code", "insee", "code_insee", "INSEE", "CODE"]);
-  const name = prop(p, ["nom", "name", "libelle", "NOM"]);
+  const codeKeys = level === "REGION" ? ["insee_reg", "code", "insee"] : level === "DEPARTMENT" ? ["insee_dep", "code", "insee"] : ["insee_com", "code", "insee"];
+  const nameKeys = level === "REGION" ? ["nom_reg", "nom_reg_m", "nom", "name"] : level === "DEPARTMENT" ? ["nom_dep", "nom_dep_m", "nom", "name"] : ["nom_com", "nom_com_m", "nom", "name"];
+  const nationalCode = prop(p, codeKeys);
+  const name = prop(p, nameKeys);
   if (!nationalCode || !name || !feature.geometry) return null;
-  const parentNationalCode = level === "DEPARTMENT" ? prop(p, ["codeRegion", "code_region", "region"]) : level === "COMMUNE" ? prop(p, ["codeDepartement", "code_departement", "departement"]) : null;
+  const parentNationalCode = level === "DEPARTMENT" ? prop(p, ["insee_reg", "codeRegion", "code_region"]) : level === "COMMUNE" ? prop(p, ["insee_dep", "codeDepartement", "code_departement"]) : null;
   const parentLevel = level === "DEPARTMENT" ? "REGION" : "DEPARTMENT";
   return { code: "FR:" + level + ":" + nationalCode, nationalCode, name, level, parentCode: parentNationalCode ? "FR:" + parentLevel + ":" + parentNationalCode : null, geometry: JSON.stringify(feature.geometry) };
 }
@@ -70,7 +74,8 @@ async function importAdminLevel(level, endpoint) {
   const seen = new Set();
   try {
     while (true) {
-      const url = "https://apicarto.ign.fr/api/limites-administratives/" + endpoint + "?_limit=" + PAGE_SIZE + "&_start=" + start;
+      const params = new URLSearchParams({ geom: JSON.stringify(FRANCE_GEOMETRY), _limit: String(PAGE_SIZE), _start: String(start) });
+      const url = "https://apicarto.ign.fr/api/limites-administratives/" + endpoint + "?" + params.toString();
       const response = await request(url);
       const bytes = Buffer.from(await response.arrayBuffer());
       if (!bytes.length) throw new Error("IGN returned an empty " + level + " page");
@@ -113,7 +118,7 @@ async function importAdministrativeAreas() {
   results.push(await importAdminLevel("COMMUNE", "commune"));
   await pool.query("INSERT INTO administrative_areas(code,name,level,parent_code,geometry,source_name,source_version,source_license,country_code,national_code) SELECT 'FR:COUNTRY:FR','France','COUNTRY',NULL,ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_UnaryUnion(ST_Collect(geometry))),3)),'IGN API Carto','IGN API Carto live','IGN API Carto','FR','FR' FROM administrative_areas WHERE country_code='FR' AND level='REGION' HAVING count(*)>=13 ON CONFLICT(code) DO UPDATE SET geometry=EXCLUDED.geometry,source_version=EXCLUDED.source_version,updated_at=now()");
   const totals = await pool.query("SELECT level,count(*)::int AS count FROM administrative_areas WHERE country_code='FR' GROUP BY level ORDER BY level");
-  await pool.query("INSERT INTO source_coverage(source_id,country_code,coverage_type,coverage_description,geometry,metadata) SELECT 'fr-admin-boundaries','FR','NATIONAL','IGN administrative boundaries: regions, departments and communes',(SELECT geometry FROM administrative_areas WHERE code='FR:COUNTRY:FR'),$1::jsonb ON CONFLICT(source_id,country_code,coverage_type,coverage_description) DO UPDATE SET geometry=EXCLUDED.geometry,metadata=EXCLUDED.metadata", [JSON.stringify({ levels: totals.rows, source: "IGN API Carto", importedAt: new Date().toISOString() })]);
+  await pool.query("INSERT INTO source_coverage(source_id,country_code,coverage_type,coverage_description,geometry,metadata) SELECT 'fr-admin-boundaries','FR','NATIONAL','IGN administrative boundaries: metropolitan France and DROM regions, departments and communes',(SELECT geometry FROM administrative_areas WHERE code='FR:COUNTRY:FR'),$1::jsonb ON CONFLICT(source_id,country_code,coverage_type,coverage_description) DO UPDATE SET geometry=EXCLUDED.geometry,metadata=EXCLUDED.metadata", [JSON.stringify({ levels: totals.rows, source: "IGN API Carto", importedAt: new Date().toISOString() })]);
   await activateSource("fr-admin-boundaries");
   return { pages: results, totals: totals.rows };
 }
