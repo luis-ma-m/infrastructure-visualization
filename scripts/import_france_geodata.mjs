@@ -208,7 +208,7 @@ async function main() {
       const resource = (dataset.resources ?? []).find((item) => /shape/i.test(item.title ?? "") && /shp|zip/i.test(item.format ?? ""));
       if (!resource?.id) throw new Error("No public metropolitan OSM SHAPE resource found in data.gouv catalogue");
       const downloaded = await downloadResource("reseau-routier-dans-openstreetmap",resource.id,directory,"osm_roads_metropole.zip");
-      results.osm = await importRoadLines("fr-osm-roads","fr_osm_staging",downloaded,{publisher:"OpenStreetMap contributors",vintage:"Daily metropolitan extract",license:"ODbL 1.0 — © les contributeurs d’OpenStreetMap",coverage:"Metropolitan France OSM road extract; broad road classes, ODbL 1.0",resourceId:resource.id,expectedName:"road",minimum:10000});
+      results.osm = await importRoadLines("fr-osm-roads","fr_osm_staging",downloaded,{publisher:"OpenStreetMap contributors",vintage:"Latest published metropolitan extract",license:"ODbL 1.0 — © les contributeurs d’OpenStreetMap",coverage:"Metropolitan France OSM road extract; broad road classes, ODbL 1.0",resourceId:resource.id,expectedName:"road",minimum:10000});
     }
     console.log(JSON.stringify({status:"success",results},null,2));
   } finally { await rm(directory,{recursive:true,force:true}); await pool.end(); }
