@@ -51,9 +51,8 @@ function validCoordinates(type: Geometry["type"], coordinates: unknown): boolean
 }
 
 function parseGeometry(value: unknown): Geometry | null {
-  if (typeof value !== "string") return null;
   let parsed: unknown = value;
-  {
+  if (typeof value === "string") {
     try { parsed = JSON.parse(value); } catch { return null; }
   }
   if (!parsed || typeof parsed !== "object") return null;
