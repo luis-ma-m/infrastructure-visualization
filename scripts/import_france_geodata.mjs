@@ -205,7 +205,7 @@ async function main() {
     if (selected.has("markers")) results.markers = await importReferenceMarkers(directory);
     if (selected.has("osm")) {
       const dataset = await (await request(DATA_GOUV + "/reseau-routier-dans-openstreetmap/")).json();
-      const resource = (dataset.resources ?? []).find((item) => /format\\s+shape/i.test(item.title ?? "") || (/shape/i.test(item.format ?? "") && /france métropolitaine/i.test(item.title ?? "")));
+      const resource = (dataset.resources ?? []).find((item) => /format\s+shape/i.test(item.title ?? "") || (/shape/i.test(item.format ?? "") && /france métropolitaine/i.test(item.title ?? "")));
       if (!resource?.id) throw new Error("No public metropolitan OSM SHAPE resource found in data.gouv catalogue");
       const downloaded = await downloadResource("reseau-routier-dans-openstreetmap",resource.id,directory,"osm_roads_metropole.zip");
       results.osm = await importRoadLines("fr-osm-roads","fr_osm_staging",downloaded,{publisher:"OpenStreetMap contributors",vintage:"Latest published metropolitan extract",upstreamUpdateCadence:"daily",license:"ODbL 1.0 — © les contributeurs d’OpenStreetMap",coverage:"Metropolitan France OSM road extract; broad road classes, ODbL 1.0",resourceId:resource.id,expectedName:"road",minimum:10000});
