@@ -9,7 +9,7 @@ ALTER TABLE administrative_areas ADD CONSTRAINT administrative_areas_level_check
 ALTER TABLE administrative_areas ADD COLUMN IF NOT EXISTS country_code char(2) NOT NULL DEFAULT 'ES';
 ALTER TABLE administrative_areas ADD COLUMN IF NOT EXISTS national_code text;
 CREATE UNIQUE INDEX IF NOT EXISTS administrative_areas_country_national_code_uidx
-  ON administrative_areas(country_code, national_code) WHERE national_code IS NOT NULL;
+  ON administrative_areas(country_code, level, national_code) WHERE national_code IS NOT NULL;
 CREATE INDEX IF NOT EXISTS administrative_areas_country_level_idx
   ON administrative_areas(country_code, level);
 
