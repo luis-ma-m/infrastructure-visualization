@@ -181,7 +181,6 @@ export function RoadIntelligenceApp() {
       const uniqueEvents = Array.from(new Map(mergedEvents.map((event) => [event.id, event])).values());
       setLiveEvents(uniqueEvents);
       setEventsTruncated(Boolean(payload.pagination?.hasMore || francePayload?.pagination?.hasMore));
-      if (francePayload?.dataStatus?.latestProcessedCaptureAt && (!payload.dataStatus?.latestProcessedCaptureAt || francePayload.dataStatus.latestProcessedCaptureAt > payload.dataStatus.latestProcessedCaptureAt)) setLatestProcessedCaptureAt(francePayload.dataStatus.latestProcessedCaptureAt);
       const latestFranceCapture = francePayload?.dataStatus?.latestProcessedCaptureAt ?? null;
       const latestGlobalCapture = payload.dataStatus?.latestProcessedCaptureAt ?? null;
       setLatestProcessedCaptureAt(latestFranceCapture && (!latestGlobalCapture || latestFranceCapture > latestGlobalCapture) ? latestFranceCapture : latestGlobalCapture);
