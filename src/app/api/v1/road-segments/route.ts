@@ -45,8 +45,9 @@ export async function GET(request: NextRequest) {
     const result = await getPool().query(`
       SELECT id, source_id AS "sourceId", external_id AS "externalId", country_code AS "countryCode",
         road_name AS "roadName", road_reference AS "roadReference", road_class AS "roadClass",
-        surface_type AS "surfaceType", length_meters AS "lengthMeters", ST_AsGeoJSON(geometry)::json AS geometry
-      FROM road_segments WHERE ${where.join(" AND ")}
+        surface_type AS "surfaceType", length_meters AS "lengthMeters", properties, ST_AsGeoJSON(geometry)::json AS geometry,
+        data_sources.name AS "sourceName", data_sources.provider AS "sourceProvider", data_sources.license_name AS "sourceLicense", data_sources.license_url AS "sourceLicenseUrl", data_sources.endpoint AS "sourceEndpoint"
+      FROM road_segments JOIN data_sources ON data_sources.id = road_segments.source_id WHERE ${where.join(" AND ")}
       ORDER BY road_class NULLS LAST, road_name NULLS LAST LIMIT $${values.length}
     `, values);
     return NextResponse.json({
@@ -56,7 +57,9 @@ export async function GET(request: NextRequest) {
         properties: {
           sourceId: row.sourceId, externalId: row.externalId, countryCode: row.countryCode,
           roadName: row.roadName, roadReference: row.roadReference, roadClass: row.roadClass,
-          surfaceType: row.surfaceType, lengthMeters: row.lengthMeters
+          surfaceType: row.surfaceType, lengthMeters: row.lengthMeters,
+          sourceName: row.sourceName, sourceProvider: row.sourceProvider, sourceLicense: row.sourceLicense,
+          sourceLicenseUrl: row.sourceLicenseUrl, sourceEndpoint: row.sourceEndpoint, provenance: row.properties
         }
       })),
       count: result.rowCount,
