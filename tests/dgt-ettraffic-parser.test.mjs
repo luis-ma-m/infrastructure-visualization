@@ -215,10 +215,11 @@ test("DGT eTraffic parser rejects incomplete items and warns on unexpected field
     ]
   }));
   assert.equal(result.sourceItemCount, 5);
-  assert.equal(result.records.length, 2);
+  assert.equal(result.records.length, 3);
+  assert.equal(result.records.find((event) => event.externalId === "17")?.sourceStartTime, "20261203");
   assert.equal(result.records.find((event) => event.externalId === "valid-minimal")?.sourceStartTime, null);
   assert.equal(result.records.find((event) => event.externalId === "invalid-geometry-type")?.geometry, null);
-  assert.equal(result.rejected.length, 3);
+  assert.equal(result.rejected.length, 2);
   assert.ok(result.warnings.filter((warning) => warning.code === "INVALID_FIELD_TYPE").length >= 2);
   assert.ok(result.warnings.some((warning) => warning.code === "INVALID_OR_UNSUPPORTED_GEOMETRY"));
 });
