@@ -50,3 +50,28 @@ test("rejects invalid batch limits", async () => {
     /positive integer/
   );
 });
+
+test("drains normalization after unrelated source capture failures consume earlier batches", async () => {
+  const queue = [
+    { id: "camera-capture", type: "CAPTURE", source: "dgt-cameras" },
+    { id: "etraffic-capture", type: "CAPTURE", source: "dgt-ettraffic" }
+  ];
+  const processed = [];
+  const result = await drainQueue({
+    maxBatches: 4,
+    claimBatch: async () => queue.splice(0, 1),
+    processBatch: async (jobs) => {
+      for (const job of jobs) {
+        processed.push(job.id);
+        // Failed jobs are retried by the worker and do not enqueue dependent work.
+        if (job.id === "etraffic-capture") {
+          queue.push({ id: "etraffic-normalize", type: "NORMALIZE", source: "dgt-ettraffic" });
+        }
+      }
+    }
+  });
+
+  assert.deepEqual(processed, ["camera-capture", "etraffic-capture", "etraffic-normalize"]);
+  assert.deepEqual(result, { batches: 3, jobsProcessed: 3 });
+  assert.equal(queue.length, 0);
+});
