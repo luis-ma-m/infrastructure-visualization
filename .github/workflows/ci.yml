@@ -51,10 +51,11 @@ jobs:
               "0006_durable_process_scheduler.sql", "0007_capture_idempotency_and_lease_tokens.sql",
               "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql",
               "0011_repair_camera_catalog_schema.sql", "0012_territorial_indicators.sql",
-              "0013_static_indicator_observations.sql", "0014_activate_dgt_ettraffic_p0.sql"
+              "0013_static_indicator_observations.sql", "0014_activate_dgt_ettraffic_p0.sql",
+              "0015_processing_source_status.sql", "0016_france_geographic_expansion.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
-              throw new Error(`Expected migrations 0001–0013 in order; found: ${migrationFiles.join(", ")}`);
+              throw new Error(`Expected migrations 0001–0016 in order; found: ${migrationFiles.join(", ")}`);
             }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
