@@ -13,7 +13,7 @@ type Props = {
   showFrenchAreas: boolean;
   frenchRoadSections: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
   roadSegments: RoadSegmentFeatureCollection;
-  onViewportChange: (bbox: string) => void;
+  onViewportChange: (bbox: string, zoom: number) => void;
   cameras: TrafficCamera[];
   selectedCameraId: string | null;
   onSelectCamera: (id: string) => void;
@@ -165,7 +165,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       onViewportChangeRef.current([
         bounds.getWest().toFixed(5), bounds.getSouth().toFixed(5),
         bounds.getEast().toFixed(5), bounds.getNorth().toFixed(5)
-      ].join(","));
+      ].join(","), map.getZoom());
     };
     map.on("load", () => {
       map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
