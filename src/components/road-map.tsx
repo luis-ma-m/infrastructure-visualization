@@ -6,6 +6,7 @@ import type { RoadEvent, RoadSegmentFeatureCollection, TrafficCamera } from "@/l
 
 type Props = {
   events: RoadEvent[];
+  countryFilter: "ALL" | "ES" | "FR";
   territorialIndicators: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: { areaCode: string; areaName: string; value: number; unit?: string | null; periodEnd?: string | null } }> };
   showTerritorialIndicators: boolean;
   showTerritorialValues: boolean;
@@ -131,7 +132,7 @@ function buildRoadEventFeatures(events: RoadEvent[], roadSegments: RoadSegmentFe
   return features;
 }
 
-export function RoadMap({ events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, frenchRoadSections, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
+export function RoadMap({ events, countryFilter, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, frenchRoadSections, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -302,6 +303,13 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
     };
   }, []);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (countryFilter === "FR") map.flyTo({ center: [2.4, 46.5], zoom: 5.2, duration: 900 });
+    else if (countryFilter === "ES") map.flyTo({ center: [-3.7, 40.2], zoom: 5.2, duration: 900 });
+    else map.flyTo({ center: [2, 38], zoom: 4.1, duration: 900 });
+  }, [countryFilter]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
