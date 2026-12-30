@@ -1,5 +1,7 @@
 name: France geodata import
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       import_scope:
@@ -19,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import-france:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[import-france-geodata]')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -34,8 +37,23 @@ jobs:
           ogr2ogr --version
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
+      - name: Apply French geometry schema migration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SSL: "true"
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          import pg from "pg";
+          const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true }, max: 1 });
+          try {
+            await pool.query(await readFile("database/migrations/0017_france_road_reference_markers.sql", "utf8"));
+            console.log("French road-reference marker schema is ready.");
+          } finally { await pool.end(); }
+          NODE
       - name: Import verified public French geodata
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_SSL: "true"
-        run: node scripts/import_france_geodata.mjs --only="${{ inputs.import_scope }}"
+          FRANCE_IMPORT_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.import_scope || 'admin,rrn,markers,osm' }}
+        run: node scripts/import_france_geodata.mjs --only="$FRANCE_IMPORT_SCOPE"
