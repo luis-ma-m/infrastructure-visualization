@@ -33,7 +33,7 @@ export class DgtCameraCatalogConnector implements DataSourceConnector {
       sourceId: this.sourceId,
       provider: "Dirección General de Tráfico",
       name: "DGT traffic cameras (NAP DATEX II 3.7)",
-      catalogueComplete: false, license: "CC BY", endpoint: ENDPOINT,
+      endpoint: ENDPOINT,
       format: "DATEX II 3.7 DevicePublication XML + current JPEG image",
       coverage: "Spain",
       license: "Creative Commons Attribution (NAP dataset); DGT legal notice applies"
@@ -48,11 +48,11 @@ export class DgtCameraCatalogConnector implements DataSourceConnector {
     });
     if (!response.ok) throw new Error(`DGT camera catalogue returned HTTP ${response.status}`);
     const contentType = response.headers.get("content-type") ?? "";
-    if (!/^(application\\/xml|text\\/xml)(\\s*;|$)/i.test(contentType.trim())) {
+    if (!/^(application\/xml|text\/xml)(\s*;|$)/i.test(contentType.trim())) {
       throw new Error(`Unexpected DGT NAP camera catalogue content type: ${contentType || "missing"}`);
     }
     const payload = await readLimitedBody(response);
-    if (!payload.length) throw new Error("DGT camera catalogue is empty");
+    if (!payload.length || !payload.toString("utf8").includes("DevicePublication")) throw new Error("DGT NAP returned an empty or non-DATEX II DevicePublication document");
     return {
       payload,
       contentType,
