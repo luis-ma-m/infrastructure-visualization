@@ -31,3 +31,7 @@ VALUES ('fr-rrn-network','CAPTURE',false,86400,5,300000),
        ('fr-rrn-benchmarking','CAPTURE',false,86400,5,120000),
        ('fr-osm-roads','CAPTURE',false,86400,5,300000)
 ON CONFLICT(source_id,process_type) DO NOTHING;
+
+COMMENT ON COLUMN road_reference_markers.abs_pr_flag IS 'Provider Abs PR flag retained as boolean when published as Vrai/Faux; never coerced to numeric metres.';
+COMMENT ON COLUMN road_reference_markers.cumulative_abscissa_meters IS 'Provider Abs cumulée value, retained separately from any numeric offset from the PR.';
+COMMENT ON COLUMN road_reference_markers.source_attributes IS 'Original CSV row attributes retained verbatim as JSONB for audit and future schema interpretation.';
