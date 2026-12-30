@@ -107,8 +107,10 @@ async function importAdminLevel(level, endpoint) {
     }
     const minimum = { REGION: 13, DEPARTMENT: 90, COMMUNE: 30000 }[level];
     if (seen.size < minimum) throw new Error("France " + level + " import incomplete: " + seen.size + " features; expected at least " + minimum);
-    await finishRun(runId, rejected ? "PARTIAL" : "SUCCEEDED", { fetched, inserted }, { level, uniqueFeatures: seen.size, rejected });
-    return { level, fetched, inserted, rejected, uniqueFeatures: seen.size };
+    const nationalCodes = Array.from(seen, (code) => code.slice(("FR:" + level + ":").length));
+    const stale = await pool.query("DELETE FROM administrative_areas WHERE country_code=$1 AND level=$2 AND source_name=$3 AND NOT (national_code=ANY($4::text[]))", ["FR", level, "IGN API Carto", nationalCodes]);
+    await finishRun(runId, rejected ? "PARTIAL" : "SUCCEEDED", { fetched, inserted, updated: Math.max(0, seen.size - inserted) }, { level, uniqueFeatures: seen.size, rejected, staleFeaturesRemoved: stale.rowCount });
+    return { level, fetched, inserted, rejected, staleFeaturesRemoved: stale.rowCount, uniqueFeatures: seen.size };
   } catch (error) { await finishRun(runId, "FAILED", { fetched, inserted }, { level, error: String(error) }); await activateSource("fr-admin-boundaries", "DEGRADED", String(error)); throw error; }
 }
 async function importAdministrativeAreas() {
