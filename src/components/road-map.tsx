@@ -174,8 +174,29 @@ export function RoadMap({ events, countryFilter, territorialIndicators, showTerr
       map.addSource("france-administrative-areas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("france-road-conditions", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "france-road-conditions-lines", type: "line", source: "france-road-conditions", paint: { "line-color": "#9a5c28", "line-width": 3, "line-opacity": 0.9 } });
-      map.addLayer({ id: "france-administrative-areas-fill", type: "fill", source: "france-administrative-areas", paint: { "fill-color": "#4c63a8", "fill-opacity": 0.06, "fill-outline-color": "#4c63a8" } });
-      map.addLayer({ id: "france-administrative-areas-outline", type: "line", source: "france-administrative-areas", paint: { "line-color": "#5268b0", "line-width": 1.15, "line-opacity": 0.75 } });
+      map.addLayer({ id: "france-administrative-areas-fill", type: "fill", source: "france-administrative-areas", filter: ["==", ["get", "level"], "REGION"], maxzoom: 6.5, paint: { "fill-color": "#4c63a8", "fill-opacity": 0.035, "fill-outline-color": "#4c63a8" } });
+      map.addLayer({ id: "france-administrative-areas-outline", type: "line", source: "france-administrative-areas", filter: ["==", ["get", "level"], "REGION"], maxzoom: 6.5, paint: { "line-color": "#5268b0", "line-width": 1.5, "line-opacity": 0.85 } });
+      map.addLayer({ id: "france-departments-fill", type: "fill", source: "france-administrative-areas", filter: ["==", ["get", "level"], "DEPARTMENT"], minzoom: 6.5, maxzoom: 9, paint: { "fill-color": "#4c63a8", "fill-opacity": 0.025, "fill-outline-color": "#4c63a8" } });
+      map.addLayer({ id: "france-departments-outline", type: "line", source: "france-administrative-areas", filter: ["==", ["get", "level"], "DEPARTMENT"], minzoom: 6.5, maxzoom: 9, paint: { "line-color": "#5268b0", "line-width": 1.1, "line-opacity": 0.75 } });
+      map.addLayer({ id: "france-communes-fill", type: "fill", source: "france-administrative-areas", filter: ["==", ["get", "level"], "COMMUNE"], minzoom: 9, paint: { "fill-color": "#4c63a8", "fill-opacity": 0.018, "fill-outline-color": "#4c63a8" } });
+      map.addLayer({ id: "france-communes-outline", type: "line", source: "france-administrative-areas", filter: ["==", ["get", "level"], "COMMUNE"], minzoom: 9, paint: { "line-color": "#5268b0", "line-width": 0.65, "line-opacity": 0.65 } });
+      const fitAdministrativeFeature = (feature: maplibregl.MapGeoJSONFeature | undefined) => {
+        if (!feature) return;
+        const geometry = feature.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
+        const bounds = new maplibregl.LngLatBounds();
+        const visit = (coordinates: unknown) => {
+          if (!Array.isArray(coordinates)) return;
+          if (typeof coordinates[0] === "number" && typeof coordinates[1] === "number") { bounds.extend([coordinates[0], coordinates[1]]); return; }
+          coordinates.forEach(visit);
+        };
+        visit(geometry.coordinates);
+        if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 48, maxZoom: feature.properties?.level === "REGION" ? 7 : feature.properties?.level === "DEPARTMENT" ? 10 : 13, duration: 750 });
+      };
+      for (const layerId of ["france-administrative-areas-fill", "france-departments-fill", "france-communes-fill"]) {
+        map.on("click", layerId, (event) => fitAdministrativeFeature(event.features?.[0]));
+        map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
+      }
       map.addLayer({ id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7, paint: {
         "fill-color": ["case", ["==", ["get", "normalizedValue"], null], "#64748b", ["interpolate", ["linear"], ["to-number", ["get", "normalizedValue"], 0], 0, "#e5f5f9", 0.25, "#99d8c9", 0.5, "#2ca25f", 0.75, "#fdae61", 1, "#d7191c"]],
         "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
@@ -329,8 +350,9 @@ export function RoadMap({ events, countryFilter, territorialIndicators, showTerr
         if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");
       }
       if (map.getLayer("territorial-indicators-values")) map.setLayoutProperty("territorial-indicators-values", "visibility", showTerritorialValues ? "visible" : "none");
-      if (map.getLayer("france-administrative-areas-fill")) map.setLayoutProperty("france-administrative-areas-fill", "visibility", showFrenchAreas ? "visible" : "none");
-      if (map.getLayer("france-administrative-areas-outline")) map.setLayoutProperty("france-administrative-areas-outline", "visibility", showFrenchAreas ? "visible" : "none");
+      for (const layerId of ["france-administrative-areas-fill", "france-administrative-areas-outline", "france-departments-fill", "france-departments-outline", "france-communes-fill", "france-communes-outline"]) {
+        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showFrenchAreas ? "visible" : "none");
+      }
       cameraSource.setData({
         type: "FeatureCollection",
         features: cameras.map((camera) => ({
