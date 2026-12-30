@@ -8,6 +8,10 @@ type Props = {
   events: RoadEvent[];
   territorialIndicators: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: { areaCode: string; areaName: string; value: number; unit?: string | null; periodEnd?: string | null } }> };
   showTerritorialIndicators: boolean;
+  showTerritorialValues: boolean;
+  frenchAreas: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
+  showFrenchAreas: boolean;
+  frenchRoadSections: { type: "FeatureCollection"; features: Array<{ type: "Feature"; id?: string; geometry: unknown; properties: Record<string, unknown> }> };
   roadSegments: RoadSegmentFeatureCollection;
   onViewportChange: (bbox: string) => void;
   cameras: TrafficCamera[];
@@ -24,8 +28,110 @@ const mapTilerKey = process.env.NEXT_PUBLIC_MAPTILER_KEY;
 const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL || (mapTilerKey
   ? `https://api.maptiler.com/maps/streets-v2/style.json?key=${mapTilerKey}`
   : "https://tiles.openfreemap.org/styles/liberty");
+type EventMapFeature = GeoJSON.Feature<GeoJSON.Geometry, { id: string; category: string; selected: boolean; roadName?: string; groupedEventIds?: string[] }>;
 
-export function RoadMap({ events, territorialIndicators, showTerritorialIndicators, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
+function normalizedRoadName(value: string | null | undefined) {
+  return (value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function pointToSegmentDistanceMeters(point: number[], start: number[], end: number[]) {
+  const scale = Math.cos((point[1] * Math.PI) / 180);
+  const x = (longitude: number) => longitude * 111320 * scale;
+  const y = (latitude: number) => latitude * 110540;
+  const px = x(point[0]), py = y(point[1]), ax = x(start[0]), ay = y(start[1]), bx = x(end[0]), by = y(end[1]);
+  const dx = bx - ax, dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function projectPointToRoad(point: number[], line: number[][]) {
+  let bestDistance = Number.POSITIVE_INFINITY, bestAlong = 0, travelled = 0;
+  for (let index = 1; index < line.length; index += 1) {
+    const start = line[index - 1], end = line[index];
+    const scale = Math.cos((point[1] * Math.PI) / 180);
+    const dx = (end[0] - start[0]) * 111320 * scale, dy = (end[1] - start[1]) * 110540;
+    const segmentLength = Math.hypot(dx, dy);
+    const distance = pointToSegmentDistanceMeters(point, start, end);
+    if (distance < bestDistance) {
+      const px = point[0] * 111320 * scale, py = point[1] * 110540;
+      const ax = start[0] * 111320 * scale, ay = start[1] * 110540;
+      const t = segmentLength ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (segmentLength * segmentLength))) : 0;
+      bestDistance = distance;
+      bestAlong = travelled + t * segmentLength;
+    }
+    travelled += segmentLength;
+  }
+  return { distance: bestDistance, along: bestAlong };
+}
+
+function sliceRoadGeometry(line: number[][], from: number, to: number) {
+  const output: number[][] = [];
+  let travelled = 0;
+  for (let index = 1; index < line.length; index += 1) {
+    const start = line[index - 1], end = line[index];
+    const scale = Math.cos((start[1] * Math.PI) / 180);
+    const length = Math.hypot((end[0] - start[0]) * 111320 * scale, (end[1] - start[1]) * 110540);
+    const segmentFrom = travelled, segmentTo = travelled + length;
+    if (length > 0 && segmentTo >= from && segmentFrom <= to) {
+      const t0 = Math.max(0, (from - segmentFrom) / length), t1 = Math.min(1, (to - segmentFrom) / length);
+      const at = (t: number) => [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t];
+      if (!output.length) output.push(at(t0));
+      output.push(at(t1));
+    }
+    travelled = segmentTo;
+  }
+  return output.length >= 2 ? output : line;
+}
+
+function buildRoadEventFeatures(events: RoadEvent[], roadSegments: RoadSegmentFeatureCollection, selectedId: string | null): EventMapFeature[] {
+  const groups = new Map<string, RoadEvent[]>();
+  for (const event of events) {
+    if ((event.geometry?.type && event.geometry.coordinates != null) || !Number.isFinite(event.longitude) || !Number.isFinite(event.latitude)) continue;
+    const road = normalizedRoadName(event.roadName);
+    if (!road) continue;
+    const key = `${event.countryCode ?? ""}|${event.category}|${road}`;
+    const group = groups.get(key) ?? [];
+    group.push(event);
+    groups.set(key, group);
+  }
+  const groupedIds = new Set<string>();
+  const features: EventMapFeature[] = [];
+  for (const group of groups.values()) {
+    if (group.length < 3) continue;
+    const road = normalizedRoadName(group[0].roadName);
+    const candidates = roadSegments.features.filter((segment) => normalizedRoadName(segment.properties.roadName) === road)
+      .flatMap((segment) => segment.geometry.type === "LineString" ? [{ line: segment.geometry.coordinates }] : segment.geometry.coordinates.map((line) => ({ line })))
+      .map((candidate) => {
+        const projected = group.map((event) => projectPointToRoad([event.longitude as number, event.latitude as number], candidate.line));
+        return { ...candidate, projected, maximumDistance: Math.max(...projected.map((item) => item.distance)) };
+      }).filter((candidate) => candidate.maximumDistance <= 300).sort((left, right) => left.maximumDistance - right.maximumDistance);
+    const best = candidates[0];
+    if (!best) continue;
+    const from = Math.max(0, Math.min(...best.projected.map((item) => item.along)) - 250);
+    const to = Math.max(...best.projected.map((item) => item.along)) + 250;
+    const ids = group.map((event) => event.id);
+    ids.forEach((id) => groupedIds.add(id));
+    features.push({
+      type: "Feature",
+      id: `group:${ids.join("|")}` ,
+      geometry: { type: "LineString", coordinates: sliceRoadGeometry(best.line, from, to) },
+      properties: { id: selectedId && ids.includes(selectedId) ? selectedId : ids[0], category: group[0].category, roadName: group[0].roadName, selected: ids.includes(selectedId ?? ""), groupedEventIds: ids }
+    });
+  }
+  for (const event of events) {
+    if (groupedIds.has(event.id)) continue;
+    if (!(event.geometry?.type && event.geometry.coordinates != null) && !(Number.isFinite(event.longitude) && Number.isFinite(event.latitude))) continue;
+    features.push({
+      type: "Feature", id: event.id,
+      geometry: event.geometry?.type && event.geometry.coordinates != null ? event.geometry as GeoJSON.Geometry : { type: "Point", coordinates: [event.longitude as number, event.latitude as number] },
+      properties: { id: event.id, category: event.category, roadName: event.roadName, selected: event.id === selectedId }
+    });
+  }
+  return features;
+}
+
+export function RoadMap({ events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, frenchRoadSections, roadSegments, onViewportChange, cameras, selectedCameraId, onSelectCamera, showCameras, selectedId, onSelect, showHeatmap, showRoads }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -64,11 +170,17 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
     map.on("load", () => {
       map.addSource("road-segments", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("territorial-indicators", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("france-administrative-areas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("france-road-conditions", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "france-road-conditions-lines", type: "line", source: "france-road-conditions", paint: { "line-color": "#9a5c28", "line-width": 3, "line-opacity": 0.9 } });
+      map.addLayer({ id: "france-administrative-areas-fill", type: "fill", source: "france-administrative-areas", paint: { "fill-color": "#4c63a8", "fill-opacity": 0.06, "fill-outline-color": "#4c63a8" } });
+      map.addLayer({ id: "france-administrative-areas-outline", type: "line", source: "france-administrative-areas", paint: { "line-color": "#5268b0", "line-width": 1.15, "line-opacity": 0.75 } });
       map.addLayer({ id: "territorial-indicators-fill", type: "fill", source: "territorial-indicators", maxzoom: 7, paint: {
         "fill-color": ["case", ["==", ["get", "normalizedValue"], null], "#64748b", ["interpolate", ["linear"], ["to-number", ["get", "normalizedValue"], 0], 0, "#e5f5f9", 0.25, "#99d8c9", 0.5, "#2ca25f", 0.75, "#fdae61", 1, "#d7191c"]],
         "fill-opacity": 0.72, "fill-outline-color": "#f8fafc"
       }});
       map.addLayer({ id: "territorial-indicators-outline", type: "line", source: "territorial-indicators", maxzoom: 7, paint: { "line-color": "#f8fafc", "line-width": 1.15, "line-opacity": 0.9 } });
+      map.addLayer({ id: "territorial-indicators-values", type: "symbol", source: "territorial-indicators", maxzoom: 7, layout: { "text-field": ["case", ["!=", ["get", "normalizedValue"], null], ["concat", ["to-string", ["round", ["*", ["to-number", ["get", "normalizedValue"], 0], 100]]], "%"], ""], "text-size": 11, "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"], "text-allow-overlap": false, "text-ignore-placement": false }, paint: { "text-color": "#17334b", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
       map.on("click", "territorial-indicators-fill", (event) => {
         const feature = event.features?.[0];
         const properties = feature?.properties;
@@ -198,12 +310,19 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       const cameraSource = map.getSource("traffic-cameras") as maplibregl.GeoJSONSource | undefined;
       const roadSource = map.getSource("road-segments") as maplibregl.GeoJSONSource | undefined;
       const territorialSource = map.getSource("territorial-indicators") as maplibregl.GeoJSONSource | undefined;
-      if (!source || !cameraSource || !roadSource || !territorialSource) return;
+      const franceAreasSource = map.getSource("france-administrative-areas") as maplibregl.GeoJSONSource | undefined;
+      const franceConditionsSource = map.getSource("france-road-conditions") as maplibregl.GeoJSONSource | undefined;
+      if (!source || !cameraSource || !roadSource || !territorialSource || !franceAreasSource || !franceConditionsSource) return;
       roadSource.setData(roadSegments as never);
       territorialSource.setData(territorialIndicators as never);
+      franceAreasSource.setData(frenchAreas as never);
+      franceConditionsSource.setData(frenchRoadSections as never);
       for (const layerId of ["territorial-indicators-fill", "territorial-indicators-outline"]) {
         if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", showTerritorialIndicators ? "visible" : "none");
       }
+      if (map.getLayer("territorial-indicators-values")) map.setLayoutProperty("territorial-indicators-values", "visibility", showTerritorialValues ? "visible" : "none");
+      if (map.getLayer("france-administrative-areas-fill")) map.setLayoutProperty("france-administrative-areas-fill", "visibility", showFrenchAreas ? "visible" : "none");
+      if (map.getLayer("france-administrative-areas-outline")) map.setLayoutProperty("france-administrative-areas-outline", "visibility", showFrenchAreas ? "visible" : "none");
       cameraSource.setData({
         type: "FeatureCollection",
         features: cameras.map((camera) => ({
@@ -220,12 +339,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
       }
       source.setData({
         type: "FeatureCollection",
-        features: events.filter((event) => (event.geometry?.type && event.geometry.coordinates != null) || (Number.isFinite(event.longitude) && Number.isFinite(event.latitude))).map((event) => ({
-          type: "Feature" as const,
-          id: event.id,
-          geometry: event.geometry?.type && event.geometry.coordinates != null ? event.geometry as GeoJSON.Geometry : { type: "Point" as const, coordinates: [event.longitude as number, event.latitude as number] },
-          properties: { id: event.id, category: event.category, selected: event.id === selectedId }
-        }))
+        features: buildRoadEventFeatures(events, roadSegments, selectedId)
       });
       // Selection is represented by a data-driven stroke, avoiding nested zoom
       // expressions (MapLibre only permits zoom at the top level of step/interpolate).
@@ -242,7 +356,7 @@ export function RoadMap({ events, territorialIndicators, showTerritorialIndicato
     };
     if (map.isStyleLoaded()) update();
     else map.once("load", update);
-  }, [events, territorialIndicators, showTerritorialIndicators, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
+  }, [events, territorialIndicators, showTerritorialIndicators, showTerritorialValues, frenchAreas, showFrenchAreas, frenchRoadSections, roadSegments, cameras, selectedCameraId, showCameras, selectedId, showHeatmap, showRoads]);
 
   return <div ref={containerRef} className="map-canvas" aria-label="Interactive road intelligence map" />;
 }
