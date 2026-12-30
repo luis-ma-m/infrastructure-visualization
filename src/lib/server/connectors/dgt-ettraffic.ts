@@ -77,6 +77,10 @@ export class DgtEtrafficConnector implements DataSourceConnector {
     });
     if (!response.ok) throw new Error(`DGT eTraffic returned HTTP ${response.status}`);
     const contentType = response.headers.get("content-type") ?? "application/octet-stream";
+    if (!/^(text\/plain|application\/json|application\/octet-stream)(\s*;|$)/i.test(contentType.trim())) {
+      await response.body?.cancel();
+      throw new Error(`DGT eTraffic returned an unsupported content type: ${contentType}`);
+    }
     const payload = await readLimitedBody(response);
     if (!payload.length) throw new Error("DGT eTraffic returned an empty payload");
     return {

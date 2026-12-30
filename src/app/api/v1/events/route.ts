@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const bbox = params.get("bbox");
+    const includeUnlocated = params.get("includeUnlocated") === "true";
     if (bbox) {
       const parsedBbox = parseEventBbox(bbox);
       if (!parsedBbox) {
@@ -20,12 +21,12 @@ export async function GET(request: NextRequest) {
       if (!parsedBbox.crossesAntimeridian) {
         values.push(parsedBbox.west, parsedBbox.south, parsedBbox.east, parsedBbox.north);
         const box = `ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`;
-        where.push(`e.geometry IS NOT NULL AND e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})`);
+        where.push(includeUnlocated ? `(e.geometry IS NULL OR (e.geometry IS NOT NULL AND e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})))` : `e.geometry IS NOT NULL AND e.geometry && ${box} AND ST_Intersects(e.geometry, ${box})`);
       } else {
         values.push(parsedBbox.west, parsedBbox.south, 180, parsedBbox.north, -180, parsedBbox.south, parsedBbox.east, parsedBbox.north);
         const westBox = `ST_MakeEnvelope($${values.length - 7}, $${values.length - 6}, $${values.length - 5}, $${values.length - 4}, 4326)`;
         const eastBox = `ST_MakeEnvelope($${values.length - 3}, $${values.length - 2}, $${values.length - 1}, $${values.length}, 4326)`;
-        where.push(`e.geometry IS NOT NULL AND ((e.geometry && ${westBox} AND ST_Intersects(e.geometry, ${westBox})) OR (e.geometry && ${eastBox} AND ST_Intersects(e.geometry, ${eastBox})))`);
+        where.push(includeUnlocated ? `(e.geometry IS NULL OR (e.geometry IS NOT NULL AND ((e.geometry && ${westBox} AND ST_Intersects(e.geometry, ${westBox})) OR (e.geometry && ${eastBox} AND ST_Intersects(e.geometry, ${eastBox}))))` : `e.geometry IS NOT NULL AND ((e.geometry && ${westBox} AND ST_Intersects(e.geometry, ${westBox})) OR (e.geometry && ${eastBox} AND ST_Intersects(e.geometry, ${eastBox})))`);
       }
     }
 
@@ -124,7 +125,7 @@ export async function GET(request: NextRequest) {
       data: rows.rows,
       pagination: { limit, offset, total, hasMore: offset + rows.rows.length < total },
       filters: {
-        bbox: bbox ?? null, sourceId, category, status, country,
+        bbox: bbox ?? null, includeUnlocated, sourceId, category, status, country,
         from: from?.toISOString() ?? null, to: to?.toISOString() ?? null
       },
       dataStatus: {

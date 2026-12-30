@@ -10,6 +10,8 @@ export interface SourceHealthInput {
   intervalSeconds: number | null;
   failedJobs: number;
   rejectedRecords24h: number;
+  scheduleEnabled?: boolean;
+  nextRunAt?: string | Date | null;
 }
 
 export function sourceStaleAfterSeconds(intervalSeconds: number | null): number | null {
@@ -23,9 +25,13 @@ export function deriveSourceStatus(input: SourceHealthInput, now = Date.now()): 
   if (input.consecutiveFailures >= 3) return "FAILED";
 
   const staleAfterSeconds = sourceStaleAfterSeconds(input.intervalSeconds);
-  if (input.lastProcessedCaptureAt && staleAfterSeconds != null) {
+  if (staleAfterSeconds != null && input.lastProcessedCaptureAt) {
     const lastProcessed = new Date(input.lastProcessedCaptureAt).getTime();
     if (Number.isFinite(lastProcessed) && (now - lastProcessed) / 1000 > staleAfterSeconds) return "STALE";
+  }
+  if (staleAfterSeconds != null && input.scheduleEnabled && !input.lastProcessedCaptureAt && input.nextRunAt) {
+    const nextRun = new Date(input.nextRunAt).getTime();
+    if (Number.isFinite(nextRun) && (now - nextRun) / 1000 > staleAfterSeconds) return "STALE";
   }
 
   if (input.failedJobs > 0 || input.rejectedRecords24h > 0) return "DEGRADED";

@@ -33,6 +33,14 @@ test("source status prioritizes disabled, processing, failure, stale and degrade
   assert.equal(deriveSourceStatus({ ...base, failedJobs: 1 }, now), "DEGRADED");
   assert.equal(deriveSourceStatus(base, now), "HEALTHY");
   assert.equal(deriveSourceStatus({ ...base, lastProcessedCaptureAt: null }, now), "PENDING");
+  assert.equal(deriveSourceStatus({
+    ...base, lastProcessedCaptureAt: null, scheduleEnabled: true,
+    nextRunAt: "2026-12-02T14:59:00Z"
+  }, now), "STALE");
+  assert.equal(deriveSourceStatus({
+    ...base, lastProcessedCaptureAt: null, scheduleEnabled: true,
+    nextRunAt: "2026-12-02T15:09:00Z"
+  }, now), "PENDING");
 });
 
 test("source freshness threshold has a ten-minute floor", () => {
@@ -70,6 +78,11 @@ test("PostgreSQL observability: alert detection, deduplication and resolution us
     await client.query(
       `INSERT INTO data_sources (id, name, provider, access_kind, polling_interval_seconds, enabled, integration_status)
        VALUES ($1, 'Observability integration fixture', 'CI', 'OPEN_DATA', 60, true, 'ACTIVE')`,
+      [sourceId]
+    );
+    await client.query(
+      `INSERT INTO source_process_schedules (source_id, process_type, enabled, interval_seconds, next_run_at)
+       VALUES ($1, 'CAPTURE', true, 60, now() - interval '30 minutes')`,
       [sourceId]
     );
 
@@ -131,6 +144,7 @@ test("PostgreSQL observability: alert detection, deduplication and resolution us
     await client.query("UPDATE source_process_jobs SET status = 'SUCCEEDED', locked_until = NULL WHERE id = $1", [stalled.rows[0].id]);
     await client.query("UPDATE source_process_jobs SET records_accepted = 100, records_rejected = 0 WHERE id = $1", [successfulJob.rows[0].id]);
     await client.query("UPDATE data_sources SET polling_interval_seconds = 3600 WHERE id = $1", [sourceId]);
+    await client.query("UPDATE source_process_schedules SET interval_seconds = 3600, next_run_at = now() + interval '1 hour' WHERE source_id = $1 AND process_type = 'CAPTURE'", [sourceId]);
     await refreshAlertStates(client);
 
     alerts = await client.query(

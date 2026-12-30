@@ -148,3 +148,14 @@ The parser currently maps only the direct observed DGT cause labels `Accidente`,
 ### Next ingestion milestone (not part of this PR)
 
 Before enabling scheduled ingestion, add per-source mutual exclusion for ingestion runs. The reservation must be atomic in the database so two concurrent requests or scheduler invocations cannot start overlapping runs for the same source. Manual ingestion remains available for the current milestone.
+
+
+### DGT eTraffic P0 activation and P1 monitoring
+
+Migration `0014_activate_dgt_ettraffic_p0.sql` enables the eTraffic source and its five-minute CAPTURE schedule. Apply it only after confirming the ingestion worker is running with `DATABASE_URL`, `API_BASE_URL`, `API_ALLOWED_HOSTS` and `INGESTION_API_TOKEN`. The migration does not start or provision the worker process. After the first capture, inspect the immutable raw record and normalization diagnostics before relying on the resulting events. Do not redistribute DGT data externally until the applicable DGT terms have been reviewed.
+
+The versioned eTraffic parser maps common restriction/closure phrases to `ROAD_CLOSURE`, stopped or broken vehicles and objects in the carriageway to `OBSTRUCTION`, and explicit hazards such as landslides to `HAZARD`. The exact original cause and subcause remain in provenance. Unrecognized phrases remain `UNKNOWN`.
+
+Events without valid geometry remain persisted as road events. Use `GET /api/v1/events?bbox=...&includeUnlocated=true` to retrieve viewport events together with records that cannot be placed on the map. The UI lists those records separately and never fabricates coordinates.
+
+The source health endpoint reports `STALE` when processed captures stop arriving. It also detects an enabled schedule that has not produced its first processed capture after the schedule is overdue. The alert worker persists this as a `STALE_SOURCE` alert, and the Sources workspace refreshes health every 30 seconds.

@@ -89,8 +89,8 @@ test("DGT eTraffic parser retains unknown causes and warns about unmapped classi
     }]
   }));
   assert.equal(result.records.length, 1);
-  assert.equal(result.records[0].category, "UNKNOWN");
-  assert.ok(result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
+  assert.equal(result.records[0].category, "OBSTRUCTION");
+  assert.ok(!result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
 });
 
 test("DGT eTraffic parser rejects invalid ids and duplicate ids but preserves valid records", async () => {
@@ -210,7 +210,7 @@ test("DGT eTraffic parser rejects incomplete items and warns on unexpected field
       null,
       [],
       { id: 17, causa: "Accidente", fechaInicio: 20261203 },
-      { id: "invalid-geometry-type", causa: "Accidente", geometria: { type: "Point", coordinates: [-3.7, 40.4] } },
+      { id: "invalid-geometry-type", causa: "Accidente", geometria: { type: "Point", coordinates: ["invalid", 40.4] } },
       { id: "valid-minimal", causa: "Accidente" }
     ]
   }));
@@ -229,4 +229,88 @@ test("DGT eTraffic parser preserves timezone-naive timestamps verbatim", async (
   }));
   assert.equal(result.records[0].sourceStartTime, "2026-12-03T09:52:21");
   assert.equal(result.records[0].provenance.sourceStartTime, "2026-12-03T09:52:21");
+});
+
+
+test("DGT eTraffic maps a generic stopped-vehicle situation to an obstruction", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{
+      id: "stopped-vehicle",
+      causa: "Otras incidencias",
+      subcausa: "Vehículo detenido",
+      estado: "active",
+      geometria: JSON.stringify({ type: "Point", coordinates: [-3.7, 40.4] })
+    }]
+  }));
+  assert.equal(result.records[0].category, "OBSTRUCTION");
+  assert.ok(!result.warnings.some((warning) => warning.code === "UNMAPPED_CLASSIFICATION"));
+});
+
+test("DGT eTraffic keeps accident classification when the subcause is a stopped vehicle", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{
+      id: "accident-stopped-vehicle",
+      causa: "Accidente",
+      subcausa: "Vehículo detenido",
+      estado: "active"
+    }]
+  }));
+  assert.equal(result.records[0].category, "ACCIDENT");
+});
+
+test("DGT eTraffic accepts already-parsed GeoJSON objects as well as JSON strings", async () => {
+  const geometry = { type: "Point", coordinates: [-3.7, 40.4] };
+  const result = await parser.parse(input({
+    situationsRecords: [{ id: "object-geometry", causa: "Accidente", geometria: geometry }]
+  }));
+  assert.deepEqual(result.records[0].geometry, geometry);
+  assert.ok(!result.warnings.some((warning) => warning.code === "INVALID_OR_UNSUPPORTED_GEOMETRY"));
+});
+
+test("DGT eTraffic connector rejects HTML error pages returned with HTTP 200", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<html>temporarily unavailable</html>", {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" }
+  });
+  try {
+    await assert.rejects(() => new DgtEtrafficConnector().fetchLatest(), /unsupported content type: text\/html/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("DGT eTraffic maps restrictions and road closures from subcauses", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [
+      { id: "restriction", causa: "Otras incidencias", subcausa: "Restricción de circulación" },
+      { id: "closed-road", causa: "Incidencia", subcausa: "Corte total de carretera" }
+    ]
+  }));
+  assert.equal(result.records.find((event) => event.externalId === "restriction")?.category, "ROAD_CLOSURE");
+  assert.equal(result.records.find((event) => event.externalId === "closed-road")?.category, "ROAD_CLOSURE");
+});
+
+test("DGT eTraffic maps common obstacle and hazard subcauses", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [
+      { id: "broken-vehicle", causa: "Incidencia", subcausa: "Vehículo averiado" },
+      { id: "object", causa: "Incidencia", subcausa: "Objeto en calzada" },
+      { id: "landslide", causa: "Incidencia", subcausa: "Desprendimiento" }
+    ]
+  }));
+  assert.equal(result.records.find((event) => event.externalId === "broken-vehicle")?.category, "OBSTRUCTION");
+  assert.equal(result.records.find((event) => event.externalId === "object")?.category, "OBSTRUCTION");
+  assert.equal(result.records.find((event) => event.externalId === "landslide")?.category, "HAZARD");
+});
+
+
+test("DGT eTraffic retains coordinate-free incidents and reports missing geometry", async () => {
+  const result = await parser.parse(input({
+    situationsRecords: [{ id: "no-geometry", causa: "Accidente" }]
+  }));
+  assert.equal(result.records.length, 1);
+  assert.equal(result.records[0].geometry, null);
+  assert.ok(result.warnings.some((warning) => warning.code === "MISSING_GEOMETRY"));
 });

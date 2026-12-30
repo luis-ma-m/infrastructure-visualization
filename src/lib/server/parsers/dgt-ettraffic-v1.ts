@@ -51,9 +51,10 @@ function validCoordinates(type: Geometry["type"], coordinates: unknown): boolean
 }
 
 function parseGeometry(value: unknown): Geometry | null {
-  if (typeof value !== "string") return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(value); } catch { return null; }
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value); } catch { return null; }
+  }
   if (!parsed || typeof parsed !== "object") return null;
   const geometry = parsed as { type?: unknown; coordinates?: unknown };
   const supported = ["Point", "MultiPoint", "LineString", "MultiLineString"];
@@ -64,12 +65,38 @@ function parseGeometry(value: unknown): Geometry | null {
     : null;
 }
 
-function classify(cause: unknown): DgtEtrafficEvent["category"] {
-  // Keep only direct cause-to-category mappings supported by the observed DGT labels.
-  // Subcauses and road subtypes remain source provenance until their semantics are validated.
-  if (cause === "Accidente") return "ACCIDENT";
-  if (cause === "Obras") return "ROADWORK";
-  if (cause === "Meteorológicos") return "WEATHER";
+function normalizeLabel(value: unknown): string {
+  return typeof value === "string"
+    ? value.trim().toLocaleLowerCase("es-ES").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    : "";
+}
+
+function classify(cause: unknown, subcause: unknown): DgtEtrafficEvent["category"] {
+  const normalizedCause = normalizeLabel(cause);
+  const normalizedSubcause = normalizeLabel(subcause);
+  const labels = [normalizedCause, normalizedSubcause].filter(Boolean);
+  const combined = labels.join(" ");
+
+  // Explicit high-level incident types always take precedence.
+  if (normalizedCause.includes("accidente")) return "ACCIDENT";
+  if (normalizedCause.includes("obra") || normalizedCause.includes("trabajo")) return "ROADWORK";
+  if (normalizedCause.includes("meteorolog") || normalizedCause.includes("climat")) return "WEATHER";
+
+  // Restrictions, closures and interrupted circulation are road closures even
+  // when the DGT parent cause is generic and the detail is in the subcause.
+  if (/(corte|cierre|cerrad|restriccion|prohibicion|circulacion interrumpida|via cortada)/.test(combined)) {
+    return "ROAD_CLOSURE";
+  }
+
+  // Stopped/broken vehicles and physical obstructions are traffic obstructions,
+  // not infrastructure defects. Preserve the exact DGT labels in provenance.
+  if (/(vehiculo detenido|vehiculo averiado|vehiculo inmovilizado|averia de vehiculo|obstaculo|objeto en calzada|animal en calzada|carga (caida|perdida)|derrame|escombros)/.test(combined)) {
+    return "OBSTRUCTION";
+  }
+
+  if (/(peligro|desprendimiento|derrumbe|deslizamiento|calzada deslizante)/.test(combined)) {
+    return "HAZARD";
+  }
   return "UNKNOWN";
 }
 
@@ -85,7 +112,7 @@ const STRING_FIELDS = [
 
 export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
   readonly sourceId = "dgt-ettraffic";
-  readonly parserVersion = "dgt-ettraffic-json-v1";
+  readonly parserVersion = "dgt-ettraffic-json-v3";
 
   supports(contentType: string): boolean {
     return /text\/plain|application\/json|octet-stream/i.test(contentType);
@@ -136,6 +163,8 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       const geometry = parseGeometry(row.geometria);
       if (row.geometria != null && !geometry) {
         warnings.push({ sourceItemId: externalId, code: "INVALID_OR_UNSUPPORTED_GEOMETRY", message: "Geometry was retained in provenance but not promoted to PostGIS" });
+      } else if (row.geometria == null) {
+        warnings.push({ sourceItemId: externalId, code: "MISSING_GEOMETRY", message: "The event was retained without coordinates and must be shown in the unlocated-events list" });
       }
       const cause = asString(row.causa);
       const subcause = asString(row.subcausa);
@@ -145,10 +174,10 @@ export class DgtEtrafficParserV1 implements RawRecordParser<DgtEtrafficEvent> {
       if (rawStatus !== null && status === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_STATUS", message: "Provider status retained without canonical status mapping" });
       }
-      if (subcause !== null) {
+      const category = classify(cause, subcause);
+      if (subcause !== null && category === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_SUBCLASSIFICATION", message: "Subcause retained in provenance; no canonical subcause mapping is configured" });
       }
-      const category = classify(cause);
       if (category === "UNKNOWN") {
         warnings.push({ sourceItemId: externalId, code: "UNMAPPED_CLASSIFICATION", message: "Provider classification retained without canonical category mapping" });
       }
