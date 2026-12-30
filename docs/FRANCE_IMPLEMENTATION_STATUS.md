@@ -25,7 +25,7 @@ This file tracks what is implemented in PR #29 and what remains deliberately blo
 ## Not yet implemented / not to be marked complete
 
 - BD TOPO selective import and field-level comparison/deduplication against RRN/OSM.
-- Automated refresh/diff imports for annual RRN and daily OSM vintages; current workflow performs a controlled full import.
+- Automated annual RRN refresh/diff and a daily OSM snapshot refresh are not yet diff-based; the current workflow reimports the published snapshot and reconciles stale features.
 - Bison Futé XML directory discovery, file capture, DATEX II parsing, event lifecycle and geometry validation.
 - QTV-DIR bundle capture (XML + reference CSV + publication date), units and sensor matching.
 - DiaLog DATEX II parser, restriction lifecycle and legal-order provenance.
