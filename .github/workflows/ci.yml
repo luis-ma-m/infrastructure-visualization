@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, feat/dgt-ettraffic-primary, fix/dgt-srti-final-audit, fix/france-ign-admin-query-per-territory]
+    branches: [main, integration/road-intelligence, feat/dgt-srti-raw-ingestion, feat/road-intelligence-consolidation, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-clean, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, feat/dgt-ettraffic-primary, fix/dgt-srti-final-audit, fix/france-ign-admin-query-per-territory, fix/france-admin-code-uniqueness]
   push:
     branches: [main, feat/france-geographic-expansion, integration/road-intelligence, feat/dgt-ettraffic-and-cameras, feat/road-intelligence-worker, feat/dgt-camera-catalog-refresh, feat/dgt-camera-catalog-refresh-final, feat/dgt-srti-rdf-normalization, feat/dgt-ettraffic-primary, fix/dgt-srti-final-audit, fix/france-ign-admin-query-per-territory]
 permissions:
@@ -52,10 +52,11 @@ jobs:
               "0008_camera_catalog_and_image_status.sql", "0009_source_alert_states.sql", "0010_dgt_ettraffic_primary_source.sql",
               "0011_repair_camera_catalog_schema.sql", "0012_territorial_indicators.sql",
               "0013_static_indicator_observations.sql", "0014_activate_dgt_ettraffic_p0.sql",
-              "0015_processing_source_status.sql", "0016_france_geographic_expansion.sql", "0017_france_road_reference_markers.sql"
+              "0015_processing_source_status.sql", "0016_france_geographic_expansion.sql", "0017_france_road_reference_markers.sql",
+              "0018_france_admin_code_uniqueness.sql"
             ];
             if (JSON.stringify(migrationFiles) !== JSON.stringify(expectedMigrations)) {
-              throw new Error(`Expected migrations 0001–0016 in order; found: ${migrationFiles.join(", ")}`);
+              throw new Error(`Expected migrations 0001–0018 in order; found: ${migrationFiles.join(", ")}`);
             }
             for (const file of migrationFiles) {
               await client.query(await readFile(`database/migrations/${file}`, "utf8"));
