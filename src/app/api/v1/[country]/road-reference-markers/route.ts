@@ -32,8 +32,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ cou
     const result = await getPool().query(`
       SELECT id, external_id AS "externalId", road_reference AS "roadReference",
         department_code AS "departmentCode", concessioned, pr,
-        abscissa_meters AS "abscissaMeters",
-        cumulative_abscissa_meters AS "cumulativeAbscissaMeters",
+        abscissa_meters AS "abscissaMeters", abs_pr_flag AS "absPrFlag",
+        cumulative_abscissa_meters AS "cumulativeAbscissaMeters", source_attributes AS "sourceAttributes",
         side, x_lambert93 AS "xLambert93", y_lambert93 AS "yLambert93",
         z_lambert93 AS "zLambert93", source_vintage AS "sourceVintage",
         source_hash AS "sourceHash", ST_AsGeoJSON(geometry)::json AS geometry
@@ -51,8 +51,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ cou
         properties: {
           externalId: row.externalId, roadReference: row.roadReference,
           departmentCode: row.departmentCode, concessioned: row.concessioned,
-          pr: row.pr, abscissaMeters: row.abscissaMeters,
-          cumulativeAbscissaMeters: row.cumulativeAbscissaMeters,
+          pr: row.pr, abscissaMeters: row.abscissaMeters, absPrFlag: row.absPrFlag,
+          cumulativeAbscissaMeters: row.cumulativeAbscissaMeters, sourceAttributes: row.sourceAttributes,
           side: row.side, xLambert93: row.xLambert93, yLambert93: row.yLambert93,
           zLambert93: row.zLambert93, sourceVintage: row.sourceVintage,
           sourceHash: row.sourceHash, sourceCrs: "EPSG:2154", geometryCrs: "EPSG:4326"
