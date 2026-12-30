@@ -30,13 +30,16 @@ export async function handleCountryApi(
   }
   url.searchParams.set("country", country);
 
-  const scopedRequest = new NextRequest(url, request);
+  const scopedRequest = new NextRequest(url, { method: request.method, headers: request.headers });
   const response = await handler(scopedRequest);
   const body = await response.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return response;
 
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.set("content-type", "application/json; charset=utf-8");
   return NextResponse.json(
     { ...body, country, countryCode: country },
-    { status: response.status, headers: response.headers },
+    { status: response.status, headers },
   );
 }
